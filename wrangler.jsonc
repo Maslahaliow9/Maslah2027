@@ -1,0 +1,9 @@
+{
+  "name": "maslah2027",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "keep_vars": true,
+  "assets": { "directory": "./public", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
+  "d1_databases": [{ "binding": "DB", "database_name": "maslah2027", "database_id": "9d48b54e-4907-4ecd-ac33-89d5034f3a51" }],
+  "observability": { "enabled": true }
+}

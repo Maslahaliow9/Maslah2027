@@ -3,6 +3,10 @@ const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const KIND = { learn: 'Something I learned (a school)', family: 'Time with family (a home)', work: 'Work I finished (a market stall)', kind: 'A kind deed (a tree)', dream: 'A big dream (a star)' };
 const LINE = { welcome: 'Welcome to my village.', year: 'This is my year, 2027.', building: 'A new building has grown.', learn: 'I learned something new.', family: 'Time with my family.', work: 'Work well done.', kind: 'A kind deed, a new tree.', dream: 'A new star for my dream.', morning: 'Good morning.', night: 'Good night.', thanks: 'Thank you for visiting. Come again.' };
+const PIC = { walker: 'Person who walks (full body, standing)', learn: 'School', family: 'Home', work: 'Market stall', kind: 'Tree', well: 'Well', camel: 'Camel', goat: 'Goat' };
+const pics = {}, photos = {};
+const picture = src => { const i = new Image(); i.src = src; return i; };
+const ready = i => i?.complete && i.naturalWidth;
 let user = null, memories = [], stars = [], voice = {}, film = null, keeperPhoto = null;
 
 async function api(path, method = 'GET', body) {
@@ -37,6 +41,18 @@ const built = () => memories.filter(m => m.kind !== 'dream').map((m, i) => ({ m,
 const hour = () => Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Africa/Nairobi' }).format(new Date()));
 const night = () => { const h = hour(); return h >= 19 || h < 6; };
 
+// A real photo, standing on the ground. Returns false when none has been uploaded.
+function sprite(name, x, y, h, face = 1) {
+  const i = pics[name]; if (!ready(i)) return false;
+  const k = Math.min(h / i.naturalHeight, h * 1.5 / i.naturalWidth), w = i.naturalWidth * k, t = i.naturalHeight * k;
+  shadow(x, y, w * .45); g.save(); g.translate(x, y); g.scale(face, 1); g.drawImage(i, -w / 2, -t + 4, w, t); g.restore(); return true;
+}
+// Grain for the ground, made once.
+const sand = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'), d = x.createImageData(256, 256);
+  for (let i = 0; i < 65536; i++) { const n = (Math.random() - .5) * 34 + Math.sin((i >> 8) / 9 + Math.sin((i & 255) / 21)) * 5; d.data.set([196 + n, 145 + n, 98 + n * .8, 255], i * 4); }
+  x.putImageData(d, 0, 0); return g.createPattern(c, 'repeat');
+})();
 function shadow(x, y, r) { g.fillStyle = 'rgba(40,15,20,.25)'; g.beginPath(); g.ellipse(x, y, r, r * .32, 0, 0, 7); g.fill(); }
 function box(x, y, w, h, wall, roof, lit) {
   shadow(x, y, w * .7); g.fillStyle = wall; g.fillRect(x - w / 2, y - h, w, h);
@@ -67,28 +83,37 @@ function animal(x, y, camel, face) {
   g.beginPath(); g.ellipse(0, -28 * k, 26 * k, 13 * k, 0, 0, 7); g.fill(); if (camel) { g.beginPath(); g.ellipse(-3, -40, 11, 10, 0, 0, 7); g.fill(); }
   g.beginPath(); g.moveTo(20 * k, -30 * k); g.lineTo(32 * k, -52 * k); g.stroke(); g.beginPath(); g.ellipse(35 * k, -54 * k, 9 * k, 6 * k, 0, 0, 7); g.fill(); g.restore();
 }
+// Each moment's own photo stands beside its building. Fetched only when it comes into view.
+function memoryPhoto(id, x, y, cx, cy) {
+  if (Math.abs(x - cx) > W / 2 + 80 || Math.abs(y - cy) > H / 2 + 120) return;
+  if (!(id in photos)) { photos[id] = null; api('/memories/' + id).then(r => photos[id] = picture(r.memory.photo)).catch(() => delete photos[id]); }
+  const i = photos[id]; if (!ready(i)) return;
+  const s = Math.min(i.naturalWidth, i.naturalHeight); shadow(x + 62, y + 4, 34);
+  g.fillStyle = '#fff'; g.fillRect(x + 30, y - 66, 66, 66); g.drawImage(i, (i.naturalWidth - s) / 2, (i.naturalHeight - s) / 2, s, s, x + 33, y - 63, 60, 60);
+}
 function draw(now) {
   const t = now / 1000, dark = night();
   const focus = film?.at || hero, camX = Math.max(W / 2, Math.min(SIZE - W / 2, focus.x)), camY = Math.max(H / 2, Math.min(SIZE - H / 2, focus.y - 40));
   if (film) { film.cam = film.cam || { x: camX, y: camY }; film.cam.x += (camX - film.cam.x) * .04; film.cam.y += (camY - film.cam.y) * .04; }
   const cx = film ? film.cam.x : camX, cy = film ? film.cam.y : camY;
-  g.fillStyle = '#d8a468'; g.fillRect(0, 0, W, H); g.save(); g.translate(W / 2 - cx, H / 2 - cy);
-  for (let i = 0; i < 700; i++) { const x = rnd(i) * SIZE, y = rnd(i + 999) * SIZE; g.fillStyle = i % 9 ? '#c78f55' : '#8a8a3c'; g.fillRect(x, y, i % 9 ? 6 : 3, i % 9 ? 3 : 9); }
+  g.save(); g.translate(W / 2 - cx, H / 2 - cy); g.fillStyle = sand; g.fillRect(cx - W / 2 - 2, cy - H / 2 - 2, W + 4, H + 4);
+  for (let i = 0; i < 700; i++) { const x = rnd(i) * SIZE, y = rnd(i + 999) * SIZE; g.fillStyle = i % 9 ? '#a9784c' : '#6f7436'; g.fillRect(x, y, i % 9 ? 6 : 3, i % 9 ? 3 : 9); }
   g.strokeStyle = '#e8bd85'; g.lineWidth = 34; g.lineCap = 'round'; g.beginPath(); g.moveTo(MID, MID); for (const b of built()) { g.moveTo(MID, MID); g.quadraticCurveTo((MID + b.x) / 2 + 40, (MID + b.y) / 2 - 30, b.x, b.y); } g.stroke();
   const items = [];
-  items.push({ y: MID, f: () => { shadow(MID, MID, 42); g.fillStyle = '#8d8076'; g.beginPath(); g.ellipse(MID, MID - 14, 34, 16, 0, 0, 7); g.fill(); g.fillRect(MID - 34, MID - 14, 68, 14); g.fillStyle = '#2b5d8a'; g.beginPath(); g.ellipse(MID, MID - 15, 24, 10, 0, 0, 7); g.fill(); g.strokeStyle = '#5a3722'; g.lineWidth = 5; g.strokeRect(MID - 30, MID - 62, 60, 46); } });
-  items.push({ y: MID - 90, f: () => tree(MID - 110, MID - 90, 1.6) });
+  items.push({ y: MID, f: () => { if (sprite('well', MID, MID, 80)) return; shadow(MID, MID, 42); g.fillStyle = '#8d8076'; g.beginPath(); g.ellipse(MID, MID - 14, 34, 16, 0, 0, 7); g.fill(); g.fillRect(MID - 34, MID - 14, 68, 14); g.fillStyle = '#2b5d8a'; g.beginPath(); g.ellipse(MID, MID - 15, 24, 10, 0, 0, 7); g.fill(); g.strokeStyle = '#5a3722'; g.lineWidth = 5; g.strokeRect(MID - 30, MID - 62, 60, 46); } });
+  items.push({ y: MID - 90, f: () => sprite('kind', MID - 110, MID - 90, 190) || tree(MID - 110, MID - 90, 1.6) });
   items.push({ y: MID + 190, f: () => { // entrance sign with the keeper's photo
     const x = MID - 70, y = MID + 190; shadow(x, y, 30); g.fillStyle = '#5a3722'; g.fillRect(x - 3, y - 40, 6, 40); g.fillStyle = '#fff4e0'; g.fillRect(x - 34, y - 106, 68, 68);
     if (keeperPhoto?.complete && keeperPhoto.naturalWidth) { const s = Math.min(keeperPhoto.naturalWidth, keeperPhoto.naturalHeight); g.drawImage(keeperPhoto, (keeperPhoto.naturalWidth - s) / 2, (keeperPhoto.naturalHeight - s) / 2, s, s, x - 30, y - 102, 60, 60); }
     else { g.fillStyle = '#2a1e4d'; g.font = '700 14px Unbounded,sans-serif'; g.textAlign = 'center'; g.fillText('2027', x, y - 67); } } });
   for (const b of built()) items.push({ y: b.y, f: () => {
     const age = born === b.m.id ? Math.min(1, (t - bornAt) / 1.2) : 1;
-    g.save(); g.translate(b.x, b.y); g.scale(1, .1 + .9 * age); g.translate(-b.x, -b.y); SHAPE[b.m.kind](b.x, b.y, dark); g.restore();
+    g.save(); g.translate(b.x, b.y); g.scale(1, .1 + .9 * age); g.translate(-b.x, -b.y); sprite(b.m.kind, b.x, b.y, 120) || SHAPE[b.m.kind](b.x, b.y, dark); g.restore();
+    if (b.m.has_photo) memoryPhoto(b.m.id, b.x, b.y, cx, cy);
     g.font = '700 13px Karla,sans-serif'; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = '#2a1e4dcc'; const label = b.m.title.length > 20 ? b.m.title.slice(0, 19) + '…' : b.m.title; g.strokeText(label, b.x, b.y + 20); g.fillStyle = '#fff'; g.fillText(label, b.x, b.y + 20); } });
-  for (let i = 0; i < 6; i++) { const r = 260 + i * 65, a = t * (.04 + i * .006) * (i % 2 ? 1 : -1) + i * 2; const x = MID + Math.cos(a) * r, y = MID + Math.sin(a) * r * .8; items.push({ y, f: () => animal(x, y, i < 2, (i % 2 ? -1 : 1) * Math.sin(a) > 0 ? 1 : -1) }); }
-  for (let i = 0; i < 40; i++) { const x = rnd(i + 50) * SIZE, y = rnd(i + 70) * SIZE; if (Math.hypot(x - MID, y - MID) > 640) items.push({ y, f: () => tree(x, y, .5 + rnd(i) * .5) }); }
-  if (!film) items.push({ y: hero.y, f: () => person(hero.x, hero.y, hero.step, hero.face) });
+  for (let i = 0; i < 6; i++) { const r = 260 + i * 65, a = t * (.04 + i * .006) * (i % 2 ? 1 : -1) + i * 2; const x = MID + Math.cos(a) * r, y = MID + Math.sin(a) * r * .8; items.push({ y, f: () => { const face = (i % 2 ? -1 : 1) * Math.sin(a) > 0 ? 1 : -1; sprite(i < 2 ? 'camel' : 'goat', x, y, i < 2 ? 95 : 50, face) || animal(x, y, i < 2, face); } }); }
+  for (let i = 0; i < 40; i++) { const x = rnd(i + 50) * SIZE, y = rnd(i + 70) * SIZE; if (Math.hypot(x - MID, y - MID) > 640) items.push({ y, f: () => sprite('kind', x, y, 70 + rnd(i) * 70) || tree(x, y, .5 + rnd(i) * .5) }); }
+  if (!film) items.push({ y: hero.y, f: () => sprite('walker', hero.x, hero.y - Math.abs(Math.sin(hero.step)) * 4, 100, hero.face) || person(hero.x, hero.y, hero.step, hero.face) });
   items.sort((a, b) => a.y - b.y).forEach(o => o.f());
   g.restore();
   if (dark) {
@@ -130,9 +155,9 @@ cv.addEventListener('pointerdown', e => {
 function sheet(html) { const s = $('#sheet'); s.innerHTML = `<div class="card">${html}</div>`; s.hidden = false; stick = { x: 0, y: 0 }; }
 const close = () => { $('#sheet').hidden = true; recorder?.state === 'recording' && recorder.stop(); };
 function home() {
+  $('#intro').hidden = !!user;
   if (!user) {
-    $('#ui').innerHTML = `<div class="top"><div><h1>Maslah 2027</h1><p>Your year as a living village</p></div></div>
-    <div class="bottom" style="justify-content:center;flex-wrap:wrap"><button class="big" data-a="join">Start my village</button><button class="quiet big" data-a="signin">Sign in</button></div>`;
+    $('#ui').innerHTML = `<div class="bottom" style="justify-content:center;flex-wrap:wrap"><button class="big" data-a="join">Start my village</button><button class="quiet big" data-a="signin">Sign in</button>${installer ? '<button class="quiet big" data-a="install">Install app</button>' : ''}</div>`;
     return;
   }
   const days = Math.ceil((Date.parse('2028-01-01T00:00:00+03:00') - Date.now()) / 864e5), until = Math.ceil((Date.parse('2027-01-01T00:00:00+03:00') - Date.now()) / 864e5);
@@ -170,14 +195,35 @@ async function shrink(file, max = 900) {
   throw new Error('That picture is too big.');
 }
 
+// If a picture has a plain background (all corners alike), remove it so the object stands on the sand.
+async function cutout(file) {
+  const i = picture(await read(file)); await new Promise((ok, no) => { i.onload = ok; i.onerror = () => no(new Error('That picture could not be opened.')); });
+  for (let side = 420; side > 150; side *= .8) {
+    const k = Math.min(1, side / Math.max(i.width, i.height)), c = document.createElement('canvas'); const w = c.width = Math.round(i.width * k), h = c.height = Math.round(i.height * k), x = c.getContext('2d'); x.drawImage(i, 0, 0, w, h);
+    const im = x.getImageData(0, 0, w, h), d = im.data, far = (p, q) => Math.abs(d[p] - q[0]) + Math.abs(d[p + 1] - q[1]) + Math.abs(d[p + 2] - q[2]);
+    const corners = [0, w - 1, w * (h - 1), w * h - 1], bg = [d[0], d[1], d[2]];
+    if (corners.every(n => far(n * 4, bg) < 40 || d[n * 4 + 3] < 20)) {
+      const seen = new Uint8Array(w * h), todo = [...corners];
+      while (todo.length) { const n = todo.pop(); if (seen[n]) continue; seen[n] = 1; if (d[n * 4 + 3] > 20 && far(n * 4, bg) > 48) continue; d[n * 4 + 3] = 0; const col = n % w; if (col) todo.push(n - 1); if (col < w - 1) todo.push(n + 1); if (n >= w) todo.push(n - w); if (n < w * (h - 1)) todo.push(n + w); }
+      x.putImageData(im, 0, 0);
+    }
+    let out = c.toDataURL('image/webp', .82); if (!out.startsWith('data:image/webp')) out = c.toDataURL('image/png');
+    if (out.length < 270000) return out;
+  }
+  throw new Error('That picture is too big.');
+}
 async function openMemory(id) {
   const { memory: m } = await api('/memories/' + id);
   sheet(`<h2>${esc(m.title)}</h2><p class="muted">${esc(KIND[m.kind])} · ${esc(m.day)}</p>${m.photo ? `<img src="${esc(m.photo)}" alt="">` : ''}<p class="pre">${esc(m.body)}</p>${m.voice ? `<audio controls src="${esc(m.voice)}"></audio>` : ''}
     <div class="row"><button data-a="close">Back to the village</button><button class="quiet" data-a="remove" data-id="${esc(m.id)}">Remove</button></div>`);
   say(m.kind);
 }
+let installer = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; if ($('#sheet').hidden && !film) home(); });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 const A = {
   close,
+  install: async () => { installer?.prompt(); installer = null; home(); },
   join: () => form('Start your village', 'register', field('Your name', 'name', 'required minlength="2" autocomplete="name"') + field('Email', 'email', 'type="email" required autocomplete="email"') + field('Password (at least 8 characters)', 'password', 'type="password" required minlength="8" autocomplete="new-password"') +
     `<label style="font-weight:400"><input type="checkbox" name="consent" required>I agree. My memories are private, except dreams I choose to share as stars. The keeper of this village can see my name, email, how many memories I have and when I visit. I will not post anything harmful.</label>`, 'Start my village'),
   signin: () => form('Welcome back', 'login', field('Email', 'email', 'type="email" required autocomplete="email"') + field('Password', 'password', 'type="password" required autocomplete="current-password"'), 'Sign in', '<div class="row"><button class="quiet" data-a="forgot">Forgot password</button></div>'),
@@ -192,7 +238,7 @@ const A = {
   rec: (d, b) => record(b, data => { clip = data; const s = $('#recok'); if (s) s.textContent = 'Voice note ready.'; }),
   near: () => near && openMemory(near.m.id),
   remove: async (d, b) => { if (b.textContent !== 'Tap again to remove') return b.textContent = 'Tap again to remove'; await api('/memories/' + d.id, 'DELETE'); await load(); close(); home(); },
-  menu: () => sheet(`<h2>Menu</h2><div class="row"><button data-a="film">Play the film of my year</button><button class="quiet" data-a="list">All my memories</button><button class="quiet" data-a="starlist">Stars from others</button>${user.admin ? '<button class="quiet" data-a="keeper">Keeper’s room</button>' : '<button class="quiet" data-a="claim">I am the keeper</button>'}<button class="quiet" data-a="out">Sign out</button><button class="quiet" data-a="bye">Delete my account</button></div><div class="row"><button data-a="close">Back to the village</button></div>`),
+  menu: () => sheet(`<h2>Menu</h2><div class="row"><button data-a="film">Play the film of my year</button><button class="quiet" data-a="list">All my memories</button><button class="quiet" data-a="starlist">Stars from others</button>${installer ? '<button class="quiet" data-a="install">Install app</button>' : ''}${user.admin ? '<button class="quiet" data-a="keeper">Keeper’s room</button>' : '<button class="quiet" data-a="claim">I am the keeper</button>'}<button class="quiet" data-a="out">Sign out</button><button class="quiet" data-a="bye">Delete my account</button></div><div class="row"><button data-a="close">Back to the village</button></div>`),
   list: () => sheet(`<h2>My memories</h2>${memories.map(m => `<div class="item"><button class="quiet" data-a="see" data-id="${esc(m.id)}">${esc(m.title)}</button> <span class="muted">${esc(m.day)}</span></div>`).join('') || '<p class="muted">Nothing yet. Save your first moment.</p>'}<div class="row"><button data-a="close">Close</button></div>`),
   see: d => openMemory(d.id),
   starlist: () => sheet(`<h2>Stars from others</h2>${stars.map(s => `<div class="item"><b>${esc(s.who)}</b>: ${esc(s.title)} <button class="quiet" data-a="report" data-id="${esc(s.id)}">Report</button></div>`).join('') || '<p class="muted">No shared dreams yet.</p>'}<div class="row"><button data-a="close">Close</button></div>`),
@@ -204,13 +250,16 @@ const A = {
     const d = await api('/admin');
     sheet(`<h2>Keeper’s room</h2><p><b>${d.totals.users}</b> villagers · <b>${d.totals.active}</b> visited this week · <b>${d.totals.memories}</b> memories</p><p class="muted">${d.kinds.map(k => `${esc(k.kind)}: ${k.n}`).join(' · ')}</p>
     <h3>Entrance photo</h3><p class="muted">Everyone who opens the village can see it.</p><input type="file" accept="image/*" id="kphoto">
+    <h3>Real pictures for the village</h3><p class="muted">Everyone sees these. A picture on a plain white background looks best. Use your own photos or pictures you are allowed to use.</p>${Object.entries(PIC).map(([k, v]) => `<div class="item"><label>${v} ${d.voice.includes('pic-' + k) ? '(added)' : ''}<input type="file" accept="image/*" data-pic="pic-${k}"></label>${d.voice.includes('pic-' + k) ? `<button class="quiet" data-a="nopic" data-k="pic-${k}">Remove</button>` : ''}</div>`).join('')}
     <h3>Your voice</h3><p class="muted">Press Record, say the line, then press Stop. Everyone can hear these.</p>${Object.entries(LINE).map(([k, v]) => `<div class="item">${esc(v)} ${d.voice.includes(k) ? '<b>Recorded</b>' : ''}<div class="row"><button data-a="kline" data-k="${k}">Record</button><button class="quiet" data-a="klisten" data-k="${k}">Listen</button></div></div>`).join('')}
     <h3>Villagers</h3>${d.users.map(u => `<div class="item"><b>${esc(u.name)}</b> ${esc(u.email)}<br><span class="muted">${u.memories} memories · last visit ${new Date(u.seen).toLocaleDateString()}</span> <button class="quiet" data-a="block" data-id="${esc(u.id)}" data-on="${u.blocked ? '' : 1}">${u.blocked ? 'Unblock' : 'Block'}</button></div>`).join('')}
     <h3>Shared stars</h3>${d.stars.map(s => `<div class="item">${esc(s.title)} <span class="muted">${s.reports} report(s)</span> <button class="quiet" data-a="star" data-id="${esc(s.id)}" data-on="${s.hidden ? '' : 1}">${s.hidden ? 'Show' : 'Hide'}</button></div>`).join('') || '<p class="muted">None yet.</p>'}
     <div class="row"><button data-a="close">Close</button></div>`);
+    document.querySelectorAll('[data-pic]').forEach(el => el.onchange = async () => { try { await api('/admin/asset', 'POST', { key: el.dataset.pic, data: await cutout(el.files[0]) }); await loadVoice(); toast('Picture added to the village.'); A.keeper(); } catch (x) { toast(x.message); } });
     $('#kphoto').onchange = async e => { try { await api('/admin/asset', 'POST', { key: 'photo', data: await shrink(e.target.files[0], 500) }); await loadVoice(); toast('Entrance photo saved.'); } catch (x) { toast(x.message); } };
   },
   kline: (d, b) => record(b, async data => { try { await api('/admin/asset', 'POST', { key: d.k, data }); await loadVoice(); toast('Saved.'); A.keeper(); } catch (x) { toast(x.message); } }),
+  nopic: async d => { await api('/admin/asset', 'POST', { key: d.k, data: null }); await loadVoice(); A.keeper(); },
   klisten: d => say(d.k) || toast('Not recorded yet.'),
   block: async d => { await api('/admin/block', 'POST', { id: d.id, on: !!d.on }); A.keeper(); },
   star: async d => { await api('/admin/star', 'POST', { id: d.id, hidden: !!d.on }); await loadStars(); A.keeper(); },
@@ -255,7 +304,7 @@ document.addEventListener('submit', async e => {
 });
 async function load() { memories = (await api('/memories')).memories; }
 async function loadStars() { stars = (await api('/stars')).stars; }
-async function loadVoice() { voice = await api('/village-voice'); if (voice.photo) { keeperPhoto = new Image(); keeperPhoto.src = voice.photo; } }
+async function loadVoice() { voice = await api('/village-voice'); Object.keys(PIC).forEach(k => { const src = voice['pic-' + k]; if (!src) delete pics[k]; else if (pics[k]?.src !== src) pics[k] = picture(src); }); if (voice.photo) { keeperPhoto = new Image(); keeperPhoto.src = voice.photo; } }
 (async () => {
   requestAnimationFrame(frame); home();
   try { user = (await api('/me')).user; if (user) await load(); home(); await Promise.all([loadStars(), loadVoice()]); } catch (e) { toast(e.message); }

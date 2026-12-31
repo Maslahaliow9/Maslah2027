@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: https://maslah2027.maslahaliow9.workers.dev/sitemap.xml

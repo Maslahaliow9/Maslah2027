@@ -24,3 +24,6 @@ input[type=checkbox]{display:inline;width:auto;margin:0 8px 0 0}
 .item{border-top:1px solid var(--line);padding:9px 0;overflow-wrap:anywhere}
 #toast{position:fixed;z-index:5;left:50%;top:84px;transform:translateX(-50%);background:#fff;color:var(--ink);padding:10px 16px;border-radius:10px;font-weight:700;max-width:90vw;width:max-content}#toast:empty{display:none}
 .cap{position:absolute;left:14px;right:14px;bottom:80px;text-align:center;text-shadow:0 2px 10px #000;font:700 22px var(--d);overflow-wrap:anywhere}
+#intro{position:fixed;left:14px;right:14px;top:calc(14px + env(safe-area-inset-top));max-width:460px;margin:auto;padding:18px;border-radius:18px;background:#1a1020e0}
+#intro h1{font:700 28px var(--d);margin:0 0 8px}#intro p{margin:0 0 8px}
+.bottom{flex-wrap:wrap}

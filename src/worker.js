@@ -9,6 +9,7 @@ async function pbkdf(pass, salt) {
 }
 export const KINDS = ['learn', 'family', 'work', 'kind', 'dream'];
 export const LINES = ['welcome', 'year', 'building', 'learn', 'family', 'work', 'kind', 'dream', 'morning', 'night', 'thanks'];
+export const PICS = ['walker', 'learn', 'family', 'work', 'kind', 'well', 'camel', 'goat'].map(k => 'pic-' + k);
 class Fail extends Error { constructor(status, m) { super(m); this.status = status; } }
 const fail = (s, m) => { throw new Fail(s, m); };
 const json = (d, status = 200, extra = {}) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...extra } });
@@ -143,8 +144,9 @@ async function handle(req, env, url, body) {
     voice: (await all(env, 'SELECT key FROM assets')).map(r => r.key)
   });
   if (is('POST', /^\/admin\/asset$/)) {
-    const key = body.key === 'photo' || LINES.includes(body.key) ? body.key : fail(400, 'Unknown item.');
-    const data = media(body.data, key === 'photo' ? 'image' : 'audio', key === 'photo' ? 280000 : 420000, key === 'photo' ? 'photo' : 'recording');
+    const picture = body.key === 'photo' || PICS.includes(body.key);
+    const key = picture || LINES.includes(body.key) ? body.key : fail(400, 'Unknown item.');
+    const data = media(body.data, picture ? 'image' : 'audio', picture ? 280000 : 420000, picture ? 'photo' : 'recording');
     if (!data) await run(env, 'DELETE FROM assets WHERE key=?', key);
     else await run(env, 'INSERT INTO assets VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET data=excluded.data,updated=excluded.updated', key, data, Date.now());
     return json({ ok: 1 });

@@ -10,10 +10,12 @@ Save the real moments of your 2027 and watch a desert village grow from them.
 | A kind deed | a tree |
 | A big dream | a star |
 
-- Walk with the round pad, the arrow keys, or by tapping the ground.
+- A 3D town with tarmac roads. Walk or drive with the round pad or arrow keys, drag to look around, or tap the ground.
 - Add a photo or a voice note to any moment.
 - Day and night follow the time in Kenya.
 - "Play the film of my year" tours your memories in date order.
+
+The pictures in `public/pics` are illustrations made to look like northern Kenya, not photographs of real people or places.
 
 ## Privacy
 Memories are private. Only dreams you choose to share show their title and your first name to others. The keeper can see names, emails, visit dates and memory counts, not memory contents. The app never shows private memories to the keeper, but whoever controls the database could technically read it. You can delete your account and everything in it from the menu.

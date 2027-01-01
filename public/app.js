@@ -3,9 +3,12 @@ const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const KIND = { learn: 'Something I learned (a school)', family: 'Time with family (a home)', work: 'Work I finished (a market stall)', kind: 'A kind deed (a tree)', dream: 'A big dream (a star)' };
 const LINE = { welcome: 'Welcome to my village.', year: 'This is my year, 2027.', building: 'A new building has grown.', learn: 'I learned something new.', family: 'Time with my family.', work: 'Work well done.', kind: 'A kind deed, a new tree.', dream: 'A new star for my dream.', morning: 'Good morning.', night: 'Good night.', thanks: 'Thank you for visiting. Come again.' };
-const PIC = { walker: 'Person who walks (full body, standing)', learn: 'School', family: 'Home', work: 'Market stall', kind: 'Tree', well: 'Well', camel: 'Camel', goat: 'Goat' };
+const PIC = { walker: 'Person who walks (full body, standing)', learn: 'School', family: 'Home', work: 'Market stall', kind: 'Tree', well: 'Well', camel: 'Cow or camel', goat: 'Goat' };
 const pics = {}, photos = {};
 const picture = src => { const i = new Image(); i.src = src; return i; };
+// Pictures that come with the app. The keeper can replace any of them.
+const BUILTIN = { walker: 'man', learn: 'school', family: 'home', work: 'duka', kind: 'tree', camel: 'cow', goat: 'goat' };
+const stock = Object.fromEntries(['man', 'man2', 'woman', 'school', 'home', 'duka', 'tree', 'cow', 'goat', 'mosque', 'market', 'hospital', 'sand'].map(n => [n, picture(`/pics/${n}.webp`)]));
 const ready = i => i?.complete && i.naturalWidth;
 let user = null, memories = [], stars = [], voice = {}, film = null, keeperPhoto = null;
 
@@ -29,126 +32,225 @@ function chime(n = 0) {
 }
 function say(key) { if (!voice[key]) return false; speaking?.pause(); speaking = new Audio(voice[key]); speaking.play().catch(() => {}); return true; }
 
-/* ---------- the world ---------- */
-const cv = $('#world'), g = cv.getContext('2d'), SIZE = 2000, MID = 1000;
-let W = 0, H = 0, hero = { x: MID, y: MID + 130, step: 0, face: 1 }, stick = { x: 0, y: 0 }, goal = null, born = null;
-function size() { const d = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0); }
-addEventListener('resize', size); size();
+/* ---------- the 3D town ---------- */
+const cv = $('#world'), over = $('#labels'), o2 = over.getContext('2d'), gl = cv.getContext('webgl', { antialias: true });
+const SIZE = 6000, MID = 2700, ROADS = [900, 1800, 2700, 3600, 4500], HALF = 120;
+let W = 0, H = 0, born = null, bornAt = 0, near = null, goal = null, stick = { x: 0, y: 0 }, driving = false, yaw = 0, drag = null;
+const hero = { x: MID + 55, y: MID + 430, step: 0 }, car = { x: MID - 55, y: MID + 330, a: 0 };
 const rnd = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
-// Buildings fill a widening spiral around the well, in the order they were saved.
-const spot = i => { const a = i * 2.39996, r = 170 + 46 * Math.sqrt(i * 3.2); return { x: MID + Math.cos(a) * r * 1.05, y: MID + Math.sin(a) * r * .9 }; };
-const built = () => memories.filter(m => m.kind !== 'dream').map((m, i) => ({ m, ...spot(i) }));
 const hour = () => Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Africa/Nairobi' }).format(new Date()));
 const night = () => { const h = hour(); return h >= 19 || h < 6; };
 
-// A real photo, standing on the ground. Returns false when none has been uploaded.
-function sprite(name, x, y, h, face = 1) {
-  const i = pics[name]; if (!ready(i)) return false;
-  const k = Math.min(h / i.naturalHeight, h * 1.5 / i.naturalWidth), w = i.naturalWidth * k, t = i.naturalHeight * k;
-  shadow(x, y, w * .45); g.save(); g.translate(x, y); g.scale(face, 1); g.drawImage(i, -w / 2, -t + 4, w, t); g.restore(); return true;
+// Building plots line both sides of every east-west street; the nearest to the centre fill first.
+const LOTS = [];
+for (const r of ROADS) for (let k = 0; k < 6; k++) for (const off of [270, 630]) for (const dir of [1, -1]) LOTS.push({ x: k * 900 + off, y: r - 290 * dir, dir });
+LOTS.sort((a, b) => Math.hypot(a.x - MID, a.y - MID) - Math.hypot(b.x - MID, b.y - MID) || b.dir - a.dir || a.x - b.x);
+const LANDMARKS = ['mosque', 'duka', 'hospital', 'market'].map((name, i) => ({ name, ...LOTS[[2, 5, 4, 7][i]], h: [330, 210, 220, 230][i] }));
+const FREE = LOTS.filter(l => !LANDMARKS.some(m => m.x === l.x && m.y === l.y));
+const spot = i => { const l = FREE[i % FREE.length]; return { ...l, y: l.y - l.dir * 170 * Math.floor(i / FREE.length) }; };
+const built = () => memories.filter(m => m.kind !== 'dream').map((m, i) => ({ m, ...spot(i) }));
+
+const VS = 'attribute vec3 p;attribute vec2 t;uniform mat4 m;varying vec2 v;varying float d;void main(){gl_Position=m*vec4(p,1.);v=t;d=gl_Position.w;}';
+const FS = 'precision mediump float;uniform sampler2D s;uniform vec4 c;uniform vec3 fog;uniform float far,dim,cut;varying vec2 v;varying float d;void main(){vec4 x=texture2D(s,v)*c;if(x.a<cut)discard;x.rgb*=dim;x.rgb=mix(x.rgb,fog,clamp((d-far*.35)/(far*.65),0.,1.));gl_FragColor=x;}';
+const U = {};
+let buf, prog;
+if (gl) {
+  prog = gl.createProgram();
+  for (const [type, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(prog, s); }
+  gl.linkProgram(prog); gl.useProgram(prog);
+  for (const n of ['m', 's', 'c', 'fog', 'far', 'dim', 'cut']) U[n] = gl.getUniformLocation(prog, n);
+  buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  for (const [n, size, at] of [['p', 3, 0], ['t', 2, 12]]) { const l = gl.getAttribLocation(prog, n); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, gl.FLOAT, false, 20, at); }
+  gl.enable(gl.DEPTH_TEST); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.enable(gl.BLEND);
 }
-// Grain for the ground, made once.
-const sand = (() => {
-  const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'), d = x.createImageData(256, 256);
-  for (let i = 0; i < 65536; i++) { const n = (Math.random() - .5) * 34 + Math.sin((i >> 8) / 9 + Math.sin((i & 255) / 21)) * 5; d.data.set([196 + n, 145 + n, 98 + n * .8, 255], i * 4); }
-  x.putImageData(d, 0, 0); return g.createPattern(c, 'repeat');
-})();
-function shadow(x, y, r) { g.fillStyle = 'rgba(40,15,20,.25)'; g.beginPath(); g.ellipse(x, y, r, r * .32, 0, 0, 7); g.fill(); }
-function box(x, y, w, h, wall, roof, lit) {
-  shadow(x, y, w * .7); g.fillStyle = wall; g.fillRect(x - w / 2, y - h, w, h);
-  g.fillStyle = roof; g.beginPath(); g.moveTo(x - w / 2 - 10, y - h); g.lineTo(x, y - h - w * .42); g.lineTo(x + w / 2 + 10, y - h); g.fill();
-  g.fillStyle = '#4a2b22'; g.fillRect(x - 9, y - 30, 18, 30);
-  g.fillStyle = lit ? '#ffe08a' : '#7a5140'; g.fillRect(x - w / 2 + 9, y - h + 12, 14, 14); g.fillRect(x + w / 2 - 23, y - h + 12, 14, 14);
+const textures = new Map();
+function tex(source) {
+  let t = textures.get(source); if (t) return t;
+  const c = document.createElement('canvas'); c.width = c.height = 512; c.getContext('2d').drawImage(source, 0, 0, 512, 512);
+  t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c); gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); textures.set(source, t); return t;
 }
-function tree(x, y, s = 1) {
-  shadow(x, y, 34 * s); g.strokeStyle = '#5a3722'; g.lineWidth = 9 * s; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - 42 * s); g.lineTo(x - 20 * s, y - 66 * s); g.moveTo(x, y - 42 * s); g.lineTo(x + 22 * s, y - 68 * s); g.stroke();
-  g.fillStyle = '#4f7a3a'; for (const [dx, dy, r] of [[-26, -72, 30], [24, -74, 34], [0, -88, 32]]) { g.beginPath(); g.ellipse(x + dx * s, y + dy * s, r * s, r * .42 * s, 0, 0, 7); g.fill(); }
+const made = (size, paint) => { const c = document.createElement('canvas'); c.width = c.height = size; paint(c.getContext('2d'), size); return c; };
+const speckle = (x, n, base, spread) => { x.fillStyle = base; x.fillRect(0, 0, n, n); for (let i = 0; i < n * n / 5; i++) { x.fillStyle = i % 2 ? `rgba(255,255,255,${spread * rnd(i)})` : `rgba(0,0,0,${spread * rnd(i + 7)})`; x.fillRect(rnd(i + 1) * n, rnd(i + 2) * n, 2, 2); } };
+const WHITE = made(4, x => { x.fillStyle = '#fff'; x.fillRect(0, 0, 4, 4); });
+const SAND = made(512, (x, n) => speckle(x, n, '#c99a6b', .22));
+const TAR = made(512, (x, n) => { speckle(x, n, '#3b3c40', .25); x.fillStyle = '#e9e9e4'; x.fillRect(26, 0, 9, n); x.fillRect(n - 35, 0, 9, n); x.fillStyle = '#f2c230'; x.fillRect(n / 2 - 6, 40, 12, n * .5); });
+const PLAIN_TAR = made(512, (x, n) => speckle(x, n, '#3b3c40', .25));
+const PAVE = made(256, (x, n) => { speckle(x, n, '#a9a49c', .18); x.strokeStyle = '#8d8880'; x.lineWidth = 3; for (let i = 0; i <= n; i += 64) { x.strokeRect(i, 0, 64, n); x.strokeRect(0, i, n, 64); } });
+const SHADE = made(128, x => { const g = x.createRadialGradient(64, 64, 8, 64, 64, 62); g.addColorStop(0, 'rgba(0,0,0,.42)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); });
+const STAR = made(128, x => { x.shadowBlur = 18; x.shadowColor = x.fillStyle = '#fff'; x.beginPath(); for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8, r = i % 2 ? 14 : 48; x.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); } x.fill(); });
+const BOARD = made(256, x => { x.fillStyle = '#fff'; x.fillRect(0, 0, 256, 256); x.fillStyle = '#2a1e4d'; x.font = '700 70px sans-serif'; x.textAlign = 'center'; x.fillText('2027', 128, 150); });
+
+// Four corners in the order: top left, top right, bottom right, bottom left.
+function quad(source, a, b, c, d, color = [1, 1, 1, 1], u = 1, v = 1) {
+  gl.bindTexture(gl.TEXTURE_2D, tex(source)); gl.uniform4fv(U.c, color);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([...a, 0, 0, ...b, u, 0, ...c, u, v, ...a, 0, 0, ...c, u, v, ...d, 0, v]), gl.DYNAMIC_DRAW);
+  gl.drawArrays(gl.TRIANGLES, 0, 6);
 }
-const SHAPE = {
-  learn: (x, y, l) => { box(x, y, 96, 58, '#f1e3c6', '#3f6fae', l); g.strokeStyle = '#3b2b2b'; g.lineWidth = 3; g.beginPath(); g.moveTo(x, y - 98); g.lineTo(x, y - 128); g.stroke(); g.fillStyle = '#ffce5c'; g.fillRect(x, y - 128, 22, 13); },
-  family: (x, y, l) => box(x, y, 74, 52, '#d99a6c', '#8c3f35', l),
-  work: (x, y) => { shadow(x, y, 46); g.fillStyle = '#6b442c'; g.fillRect(x - 38, y - 52, 6, 52); g.fillRect(x + 32, y - 52, 6, 52); g.fillRect(x - 36, y - 24, 72, 12); for (let i = 0; i < 6; i++) { g.fillStyle = i % 2 ? '#fff4e0' : '#e8735a'; g.fillRect(x - 42 + i * 14, y - 70, 14, 20); } for (let i = 0; i < 5; i++) { g.fillStyle = ['#ff9f43', '#7bc043', '#e8404a'][i % 3]; g.beginPath(); g.arc(x - 24 + i * 12, y - 29, 6, 0, 7); g.fill(); } },
-  kind: (x, y) => tree(x, y, .9)
-};
-function person(x, y, step, face) {
-  shadow(x, y, 16); const s = Math.sin(step) * 7;
-  g.strokeStyle = '#1a1020'; g.lineWidth = 6; g.lineCap = 'round'; g.beginPath(); g.moveTo(x - 4, y - 20); g.lineTo(x - 4 + s, y - 2); g.moveTo(x + 4, y - 20); g.lineTo(x + 4 - s, y - 2); g.stroke();
-  g.fillStyle = '#1f7a6b'; g.fillRect(x - 10, y - 46, 20, 28); g.fillStyle = '#8a5a3c'; g.beginPath(); g.arc(x, y - 56, 11, 0, 7); g.fill();
-  g.fillStyle = '#1a1020'; g.beginPath(); g.arc(x, y - 59, 11, Math.PI, 0); g.fill(); g.fillRect(x + face * 3, y - 57, 3, 3);
+const floor = (source, x0, z0, x1, z1, y, u = 1, v = 1, color) => quad(source, [x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], color, u, v);
+const rgb = (hex, k = 1) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255 * k).concat(1);
+// A box turned by angle a, each side shaded differently so it reads as solid.
+function block(x, y, z, w, h, d, colour, a = 0) {
+  const s = Math.sin(a), c = Math.cos(a), P = (dx, dy, dz) => [x + dx * c - dz * s, y + dy, z + dx * s + dz * c], l = -w / 2, r = w / 2, f = d / 2, k = -d / 2;
+  quad(WHITE, P(l, h, k), P(r, h, k), P(r, h, f), P(l, h, f), rgb(colour, 1.12));
+  quad(WHITE, P(l, h, f), P(r, h, f), P(r, 0, f), P(l, 0, f), rgb(colour, .92));
+  quad(WHITE, P(r, h, k), P(l, h, k), P(l, 0, k), P(r, 0, k), rgb(colour, .7));
+  quad(WHITE, P(l, h, k), P(l, h, f), P(l, 0, f), P(l, 0, k), rgb(colour, .8));
+  quad(WHITE, P(r, h, f), P(r, h, k), P(r, 0, k), P(r, 0, f), rgb(colour, .8));
 }
-function animal(x, y, camel, face) {
-  shadow(x, y, camel ? 30 : 16); g.save(); g.translate(x, y); g.scale(face, 1); g.fillStyle = g.strokeStyle = camel ? '#b98a55' : '#efe6da'; g.lineWidth = camel ? 5 : 3;
-  const k = camel ? 1 : .55;
-  g.beginPath(); for (const l of [-18, -8, 8, 18]) { g.moveTo(l * k, -22 * k); g.lineTo(l * k, 0); } g.stroke();
-  g.beginPath(); g.ellipse(0, -28 * k, 26 * k, 13 * k, 0, 0, 7); g.fill(); if (camel) { g.beginPath(); g.ellipse(-3, -40, 11, 10, 0, 0, 7); g.fill(); }
-  g.beginPath(); g.moveTo(20 * k, -30 * k); g.lineTo(32 * k, -52 * k); g.stroke(); g.beginPath(); g.ellipse(35 * k, -54 * k, 9 * k, 6 * k, 0, 0, 7); g.fill(); g.restore();
+// Shadows are soft; everything else has a clean edge so nothing glows around it.
+const shade = (x, z, rx, rz = rx) => { gl.uniform1f(U.cut, .02); gl.depthMask(false); floor(SHADE, x - rx, z - rz, x + rx, z + rz, 3); gl.depthMask(true); gl.uniform1f(U.cut, .5); };
+const choose = name => ready(pics[name]) ? pics[name] : stock[BUILTIN[name] || name];
+// A picture standing upright, turned to face direction (rx, rz).
+function card(img, x, z, h, rx = 1, rz = 0, y = 0) {
+  if (!(img instanceof HTMLCanvasElement) && !ready(img)) return false;
+  const w = h * (img.naturalWidth || img.width) / (img.naturalHeight || img.height) / 2;
+  quad(img, [x - rx * w, y + h, z - rz * w], [x + rx * w, y + h, z + rz * w], [x + rx * w, y, z + rz * w], [x - rx * w, y, z - rz * w]); return true;
 }
-// Each moment's own photo stands beside its building. Fetched only when it comes into view.
-function memoryPhoto(id, x, y, cx, cy) {
-  if (Math.abs(x - cx) > W / 2 + 80 || Math.abs(y - cy) > H / 2 + 120) return;
-  if (!(id in photos)) { photos[id] = null; api('/memories/' + id).then(r => photos[id] = picture(r.memory.photo)).catch(() => delete photos[id]); }
-  const i = photos[id]; if (!ready(i)) return;
-  const s = Math.min(i.naturalWidth, i.naturalHeight); shadow(x + 62, y + 4, 34);
-  g.fillStyle = '#fff'; g.fillRect(x + 30, y - 66, 66, 66); g.drawImage(i, (i.naturalWidth - s) / 2, (i.naturalHeight - s) / 2, s, s, x + 33, y - 63, 60, 60);
+const WALLS = { learn: '#e7dcc4', family: '#d9cdb4', work: '#9a6b47', mosque: '#e9e6dc', duka: '#7d5a3f', hospital: '#e4e4e0', market: '#8a6a4a' };
+// A building that would stand between the camera and you is not drawn, so you can always see yourself.
+const inTheWay = l => { if (film) return false; const who = driving ? car : hero; return [.25, .45, .65, .85, 1.05].some(k => inside(l, who.x + (eye[0] - who.x) * k, who.y + (eye[2] - who.y) * k, 80)); };
+function building(name, l, h, grow = 1) {
+  const img = choose(name), wide = ready(img) ? h * grow * img.naturalWidth / img.naturalHeight : 200;
+  shade(l.x, l.y - l.dir * 40, wide * .62, 130);
+  if (name !== 'kind') { block(l.x, 0, l.y - l.dir * 85, wide * .78, h * .46 * grow, 150, WALLS[name] || '#cbb89a'); block(l.x, h * .46 * grow, l.y - l.dir * 85, wide * .84, 16, 168, '#8d9298'); card(img, l.x, l.y, h * grow, l.dir); }
+  else { card(img, l.x, l.y, h * 1.25 * grow); card(img, l.x, l.y, h * 1.25 * grow, 0, 1); }
 }
+function carModel() {
+  const { x, y: z, a } = car, P = (dx, dz) => [x + dx * Math.cos(a) - dz * Math.sin(a), z + dx * Math.sin(a) + dz * Math.cos(a)];
+  shade(x, z, 90);
+  for (const [dx, dz] of [[-46, -62], [46, -62], [-46, 62], [46, 62]]) { const [wx, wz] = P(dx, dz); block(wx, 0, wz, 18, 36, 38, '#15151a', a); }
+  block(x, 18, z, 100, 34, 200, '#c81f2b', a);
+  const [cx, cz] = P(0, 16); block(cx, 52, cz, 90, 30, 100, '#22313f', a); block(cx, 82, cz, 94, 8, 92, '#c81f2b', a);
+  for (const dx of [-32, 32]) { const [tx, tz] = P(dx, 101); block(tx, 32, tz, 22, 12, 3, '#ff5a3c', a); const [fx, fz] = P(dx, -101); block(fx, 30, fz, 22, 12, 3, '#fff3c0', a); }
+  const [px, pz] = P(0, 103); block(px, 24, pz, 36, 12, 2, '#f4f4f4', a);
+}
+
+/* camera */
+const eye = [MID, 260, MID + 700], look = [MID, 80, MID];
+let VP = new Float32Array(16);
+function camera(p, t, aspect, far) {
+  const z = [p[0] - t[0], p[1] - t[1], p[2] - t[2]], zl = Math.hypot(...z); z.forEach((v, i) => z[i] = v / zl);
+  const x = [z[2], 0, -z[0]], xl = Math.hypot(...x); x.forEach((v, i) => x[i] = v / xl);
+  const y = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]];
+  const f = 1 / Math.tan((aspect < 1 ? 66 : 52) * Math.PI / 360), n = 20, dot = a => -(a[0] * p[0] + a[1] * p[1] + a[2] * p[2]);
+  const V = [[x[0], x[1], x[2], dot(x)], [y[0], y[1], y[2], dot(y)], [z[0], z[1], z[2], dot(z)], [0, 0, 0, 1]];
+  const Q = [[f / aspect, 0, 0, 0], [0, f, 0, 0], [0, 0, (far + n) / (n - far), 2 * far * n / (n - far)], [0, 0, -1, 0]];
+  const m = new Float32Array(16); for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) for (let k = 0; k < 4; k++) m[c * 4 + r] += Q[r][k] * V[k][c];
+  return m;
+}
+const project = (x, y, z) => { const w = VP[3] * x + VP[7] * y + VP[11] * z + VP[15]; return w < 20 ? null : [(1 + (VP[0] * x + VP[4] * y + VP[8] * z + VP[12]) / w) * W / 2, (1 - (VP[1] * x + VP[5] * y + VP[9] * z + VP[13]) / w) * H / 2, w]; };
+function size() { const d = Math.min(1.75, devicePixelRatio || 1); W = innerWidth; H = innerHeight; for (const c of [cv, over]) { c.width = W * d; c.height = H * d; } o2.setTransform(d, 0, 0, d, 0, 0); gl?.viewport(0, 0, cv.width, cv.height); }
+addEventListener('resize', size); size();
+
 function draw(now) {
-  const t = now / 1000, dark = night();
-  const focus = film?.at || hero, camX = Math.max(W / 2, Math.min(SIZE - W / 2, focus.x)), camY = Math.max(H / 2, Math.min(SIZE - H / 2, focus.y - 40));
-  if (film) { film.cam = film.cam || { x: camX, y: camY }; film.cam.x += (camX - film.cam.x) * .04; film.cam.y += (camY - film.cam.y) * .04; }
-  const cx = film ? film.cam.x : camX, cy = film ? film.cam.y : camY;
-  g.save(); g.translate(W / 2 - cx, H / 2 - cy); g.fillStyle = sand; g.fillRect(cx - W / 2 - 2, cy - H / 2 - 2, W + 4, H + 4);
-  for (let i = 0; i < 700; i++) { const x = rnd(i) * SIZE, y = rnd(i + 999) * SIZE; g.fillStyle = i % 9 ? '#a9784c' : '#6f7436'; g.fillRect(x, y, i % 9 ? 6 : 3, i % 9 ? 3 : 9); }
-  g.strokeStyle = '#e8bd85'; g.lineWidth = 34; g.lineCap = 'round'; g.beginPath(); g.moveTo(MID, MID); for (const b of built()) { g.moveTo(MID, MID); g.quadraticCurveTo((MID + b.x) / 2 + 40, (MID + b.y) / 2 - 30, b.x, b.y); } g.stroke();
-  const items = [];
-  items.push({ y: MID, f: () => { if (sprite('well', MID, MID, 80)) return; shadow(MID, MID, 42); g.fillStyle = '#8d8076'; g.beginPath(); g.ellipse(MID, MID - 14, 34, 16, 0, 0, 7); g.fill(); g.fillRect(MID - 34, MID - 14, 68, 14); g.fillStyle = '#2b5d8a'; g.beginPath(); g.ellipse(MID, MID - 15, 24, 10, 0, 0, 7); g.fill(); g.strokeStyle = '#5a3722'; g.lineWidth = 5; g.strokeRect(MID - 30, MID - 62, 60, 46); } });
-  items.push({ y: MID - 90, f: () => sprite('kind', MID - 110, MID - 90, 190) || tree(MID - 110, MID - 90, 1.6) });
-  items.push({ y: MID + 190, f: () => { // entrance sign with the keeper's photo
-    const x = MID - 70, y = MID + 190; shadow(x, y, 30); g.fillStyle = '#5a3722'; g.fillRect(x - 3, y - 40, 6, 40); g.fillStyle = '#fff4e0'; g.fillRect(x - 34, y - 106, 68, 68);
-    if (keeperPhoto?.complete && keeperPhoto.naturalWidth) { const s = Math.min(keeperPhoto.naturalWidth, keeperPhoto.naturalHeight); g.drawImage(keeperPhoto, (keeperPhoto.naturalWidth - s) / 2, (keeperPhoto.naturalHeight - s) / 2, s, s, x - 30, y - 102, 60, 60); }
-    else { g.fillStyle = '#2a1e4d'; g.font = '700 14px Unbounded,sans-serif'; g.textAlign = 'center'; g.fillText('2027', x, y - 67); } } });
-  for (const b of built()) items.push({ y: b.y, f: () => {
-    const age = born === b.m.id ? Math.min(1, (t - bornAt) / 1.2) : 1;
-    g.save(); g.translate(b.x, b.y); g.scale(1, .1 + .9 * age); g.translate(-b.x, -b.y); sprite(b.m.kind, b.x, b.y, 120) || SHAPE[b.m.kind](b.x, b.y, dark); g.restore();
-    if (b.m.has_photo) memoryPhoto(b.m.id, b.x, b.y, cx, cy);
-    g.font = '700 13px Karla,sans-serif'; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = '#2a1e4dcc'; const label = b.m.title.length > 20 ? b.m.title.slice(0, 19) + '…' : b.m.title; g.strokeText(label, b.x, b.y + 20); g.fillStyle = '#fff'; g.fillText(label, b.x, b.y + 20); } });
-  for (let i = 0; i < 6; i++) { const r = 260 + i * 65, a = t * (.04 + i * .006) * (i % 2 ? 1 : -1) + i * 2; const x = MID + Math.cos(a) * r, y = MID + Math.sin(a) * r * .8; items.push({ y, f: () => { const face = (i % 2 ? -1 : 1) * Math.sin(a) > 0 ? 1 : -1; sprite(i < 2 ? 'camel' : 'goat', x, y, i < 2 ? 95 : 50, face) || animal(x, y, i < 2, face); } }); }
-  for (let i = 0; i < 40; i++) { const x = rnd(i + 50) * SIZE, y = rnd(i + 70) * SIZE; if (Math.hypot(x - MID, y - MID) > 640) items.push({ y, f: () => sprite('kind', x, y, 70 + rnd(i) * 70) || tree(x, y, .5 + rnd(i) * .5) }); }
-  if (!film) items.push({ y: hero.y, f: () => sprite('walker', hero.x, hero.y - Math.abs(Math.sin(hero.step)) * 4, 100, hero.face) || person(hero.x, hero.y, hero.step, hero.face) });
-  items.sort((a, b) => a.y - b.y).forEach(o => o.f());
-  g.restore();
-  if (dark) {
-    g.fillStyle = 'rgba(20,26,96,.36)'; g.fillRect(0, 0, W, H);
-    g.fillStyle = '#fdf0c4'; g.beginPath(); g.arc(W - 44, 96, 17, -1.25, 1.9); g.arc(W - 53, 94, 15.6, 1.55, -.95, true); g.fill();
+  if (!gl) return;
+  const t = now / 1000, dark = night(), fwd = [Math.sin(yaw), -Math.cos(yaw)], right = [Math.cos(yaw), Math.sin(yaw)];
+  let wantEye, wantLook;
+  if (film) { const a = film.at, d = a.dir || 1; wantEye = [a.x + 90, 210, a.y + d * 520]; wantLook = [a.x, a.sky ? 520 : 100, a.y]; }
+  else { const who = driving ? car : hero; const back = driving ? 470 : 310; wantEye = [who.x - fwd[0] * back, driving ? 240 : 195, who.y - fwd[1] * back]; wantLook = [who.x + fwd[0] * 160, 80, who.y + fwd[1] * 160]; }
+  // In the film the camera cuts to each place, then glides closer.
+  if (film && film.shown !== film.at) { film.shown = film.at; eye.splice(0, 3, wantEye[0] + 200, wantEye[1] + 90, wantEye[2] + (film.at.dir || 1) * 130); look.splice(0, 3, ...wantLook); }
+  const ease = film ? .04 : .16; for (let i = 0; i < 3; i++) { eye[i] += (wantEye[i] - eye[i]) * ease; look[i] += (wantLook[i] - look[i]) * ease; }
+  const FAR = 4200, horizon = dark ? [.12, .13, .27] : [.79, .86, .92];
+  VP = camera(eye, look, W / H, FAR * 1.6);
+  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.uniformMatrix4fv(U.m, false, VP); gl.uniform3fv(U.fog, horizon); gl.uniform1f(U.far, FAR); gl.uniform1f(U.dim, dark ? .55 : 1); gl.uniform1f(U.cut, .5);
+  const line = project(eye[0] + (look[0] - eye[0]) * 100, eye[1], eye[2] + (look[2] - eye[2]) * 100), hz = line ? Math.round(line[1] / H * 100) : 40;
+  cv.style.background = `linear-gradient(${dark ? '#070a24' : '#3f8fd8'} 0%, rgb(${horizon.map(v => Math.round(v * 255))}) ${hz}%)`;
+
+  // ground, pavements and tarmac
+  gl.depthMask(false);
+  floor(SAND, -3000, -3000, SIZE + 3000, SIZE + 3000, 0, 1, 1, [1, 1, 1, 1]);
+  for (let x = -600; x < SIZE + 600; x += 600) for (let z = -600; z < SIZE + 600; z += 600) if (Math.hypot(x + 300 - eye[0], z + 300 - eye[2]) < 2000) floor(SAND, x, z, x + 600, z + 600, 0);
+  for (const r of ROADS) { floor(PAVE, 0, r - HALF - 60, SIZE, r + HALF + 60, 0, 1, 1, [1, 1, 1, 1]); floor(PAVE, r - HALF - 60, 0, r + HALF + 60, SIZE, 0); }
+  // long strips are cut into pieces so their markings repeat
+  for (const r of ROADS) for (let s = 0; s < SIZE; s += 300) {
+    if (Math.abs(s + 150 - eye[0]) < 2600 && Math.abs(r - eye[2]) < 2600) quad(TAR, [s, 0, r - HALF], [s, 0, r + HALF], [s + 300, 0, r + HALF], [s + 300, 0, r - HALF]);
+    if (Math.abs(s + 150 - eye[2]) < 2600 && Math.abs(r - eye[0]) < 2600) quad(TAR, [r - HALF, 0, s], [r + HALF, 0, s], [r + HALF, 0, s + 300], [r - HALF, 0, s + 300]);
   }
-  // Dreams shine above the village: yours in gold, other people's shared ones in white.
+  for (const x of ROADS) for (const z of ROADS) floor(PLAIN_TAR, x - HALF, z - HALF, x + HALF, z + HALF, 0);
+  gl.depthMask(true);
+
+  const seen = (x, z, far = 2800) => Math.hypot(x - eye[0], z - eye[2]) < far;
+  for (const l of LANDMARKS) if (seen(l.x, l.y) && !inTheWay(l)) building(l.name, l, l.h);
+  const all = built();
+  for (const b of all) if (seen(b.x, b.y) && !inTheWay(b)) {
+    building(b.m.kind, b, 210, born === b.m.id ? .1 + .9 * Math.min(1, (t - bornAt) / 1.5) : 1);
+    if (b.m.has_photo) memoryPhoto(b.m.id, b.x + 150, b.y + b.dir * 40, b.dir);
+  }
+  for (let i = 0; i < 130; i++) { const x = rnd(i + 50) * SIZE, z = rnd(i + 70) * SIZE; if (ROADS.every(r => Math.abs(x - r) > 210 && Math.abs(z - r) > 430) && seen(x, z, 2200)) { const h = 170 + rnd(i) * 120; card(choose('kind'), x, z, h); card(choose('kind'), x, z, h, 0, 1); } }
+  // street lamps
+  for (const r of ROADS) for (let s = 450; s < SIZE; s += 450) if (seen(s, r, 1800) && ROADS.every(q => Math.abs(s - q) > 200)) { block(s, 0, r - HALF - 40, 10, 230, 10, '#55595f'); block(s, 226, r - HALF - 20, 14, 10, 52, dark ? '#fff1b0' : '#d8dde2'); }
+  // well and entrance board
+  block(MID + 250, 0, MID + 250, 80, 40, 80, '#8d8076'); floor(WHITE, MID + 225, MID + 225, MID + 275, MID + 275, 41, 1, 1, rgb('#2b5d8a'));
+  block(MID - 220, 0, MID + 200, 10, 80, 10, '#5a3722'); card(keeperPhoto && ready(keeperPhoto) ? keeperPhoto : BOARD, MID - 220, MID + 201, 90, 1, 0, 80);
+  // villagers and animals
+  const person = (img, x, z, h, bob) => { if (!seen(x, z, 2000) || Math.hypot(x - eye[0], z - eye[2]) < 170) return; shade(x, z, 28); card(img, x, z, h, right[0], right[1], bob); };
+  ['woman', 'man2', 'man', 'woman', 'man2', 'man', 'woman', 'man2'].forEach((who, i) => { const r = ROADS[1 + i % 3], x = 700 + ((i * 631 + t * (i % 2 ? 34 : -28)) % 4200 + 4200) % 4200; person(stock[who], x, r + (i % 2 ? 1 : -1) * (HALF + 34), 112, Math.abs(Math.sin(t * 6 + i)) * 3); });
+  for (let i = 0; i < 7; i++) { const a = t * .05 + i * 2, x = MID + (i - 3) * 340 + Math.sin(a) * 130, z = MID + 450 + Math.cos(a) * 90; person(choose(i % 2 ? 'goat' : 'camel'), x, z, i % 2 ? 62 : 90, 0); }
+  if (driving || Math.hypot(car.x - eye[0], car.y - eye[2]) > 230) carModel();
+  if (!film && !driving) person(choose('walker'), hero.x, hero.y, 118, Math.abs(Math.sin(hero.step)) * 5);
+  // dreams and the moon in the sky
+  gl.uniform1f(U.dim, 1); gl.uniform1f(U.far, 1e9); gl.uniform1f(U.cut, .05); gl.depthMask(false);
+  const sky = (az, el, s, colour) => { const x = eye[0] + Math.sin(az) * 3000, z = eye[2] - Math.cos(az) * 3000, rx = Math.cos(az) * s, rz = Math.sin(az) * s; quad(STAR, [x - rx, el + s, z - rz], [x + rx, el + s, z + rz], [x + rx, el - s, z + rz], [x - rx, el - s, z - rz], colour); };
   const mine = memories.filter(m => m.kind === 'dream');
-  [...mine.map(m => ({ gold: true, id: m.id })), ...stars.filter(s => !mine.some(m => m.id === s.id))].slice(0, 70).forEach((s, i) => {
-    const x = 20 + rnd(i + 5) * (W - 40), y = 82 + rnd(i + 17) * H * .2, r = (s.gold ? 5 : 3) + Math.sin(t * 2 + i) * 1;
-    g.fillStyle = s.gold ? '#ffce5c' : '#fff'; g.shadowColor = g.fillStyle; g.shadowBlur = 12; g.beginPath(); for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4, q = k % 2 ? r * .35 : r * 1.5; g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } g.fill(); g.shadowBlur = 0;
-  });
+  [...mine.map(m => ({ gold: true, id: m.id })), ...stars.filter(s => !mine.some(m => m.id === s.id))].slice(0, 70).forEach((s, i) => sky((rnd(i + 5) - .5) * (i < 6 ? 1.2 : 6.3), 620 + rnd(i + 17) * 500 + eye[1], (s.gold ? 75 : 45) + Math.sin(t * 2 + i) * 8, s.gold ? [1, .8, .25, 1] : [1, 1, 1, .9]));
+  gl.depthMask(true);
+
+  // names over your buildings
+  o2.clearRect(0, 0, W, H); o2.font = '700 13px Karla,sans-serif'; o2.textAlign = 'center'; o2.lineWidth = 4;
+  for (const b of all) { const p = project(b.x, b.m.kind === 'kind' ? 285 : 240, b.y); if (p && p[2] < 1300) { const label = b.m.title.length > 24 ? b.m.title.slice(0, 23) + '…' : b.m.title; o2.strokeStyle = '#1a1020cc'; o2.strokeText(label, p[0], p[1]); o2.fillStyle = '#fff'; o2.fillText(label, p[0], p[1]); } }
 }
-let last = 0, bornAt = 0, near = null;
+// Each moment's own photo stands beside its building. Fetched only when you come near.
+function memoryPhoto(id, x, z, dir) {
+  if (Math.hypot(x - eye[0], z - eye[2]) > 1100) return;
+  if (!(id in photos)) { photos[id] = null; api('/memories/' + id).then(r => photos[id] = picture(r.memory.photo)).catch(() => delete photos[id]); }
+  if (!ready(photos[id])) return;
+  block(x, 0, z - dir * 6, 8, 40, 8, '#5a3722'); block(x, 34, z - dir * 4, 104, 104, 4, '#ffffff'); quad(photos[id], [x - 47 * dir, 133, z], [x + 47 * dir, 133, z], [x + 47 * dir, 39, z], [x - 47 * dir, 39, z]);
+}
+const inside = (l, x, z, pad = 0) => Math.abs(x - l.x) < 150 + pad && (z - l.y) * l.dir < 15 + pad && (z - l.y) * l.dir > -175 - pad;
+const solid = (x, z) => [...LANDMARKS, ...built()].some(l => l.m?.kind !== 'kind' && inside(l, x, z));
+let last = 0;
 function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   if (user && !film && $('#sheet').hidden) {
-    let dx = stick.x, dy = stick.y;
-    if (!dx && !dy && goal) { const d = Math.hypot(goal.x - hero.x, goal.y - hero.y); if (d < 6) goal = null; else { dx = (goal.x - hero.x) / d; dy = (goal.y - hero.y) / d; } }
-    if (dx || dy) { hero.x = Math.max(40, Math.min(SIZE - 40, hero.x + dx * 190 * dt)); hero.y = Math.max(60, Math.min(SIZE - 30, hero.y + dy * 190 * dt)); hero.step += dt * 12; if (Math.abs(dx) > .2) hero.face = Math.sign(dx); }
-    const n = built().find(b => Math.hypot(b.x - hero.x, b.y - hero.y) < 75) || null;
+    let turn = stick.x, go = -stick.y;
+    const who = driving ? car : hero;
+    if (!turn && !go && goal) { const dx = goal.x - who.x, dz = goal.y - who.y, d = Math.hypot(dx, dz); if (d < 20) goal = null; else { let a = Math.atan2(dx, -dz) - yaw; a = Math.atan2(Math.sin(a), Math.cos(a)); turn = Math.max(-1, Math.min(1, a * 2)); go = Math.abs(a) < 1 ? 1 : 0; } }
+    yaw += turn * dt * (driving ? 1.7 : 2.2) * (go < -.3 ? -1 : 1);
+    if (go) {
+      const v = go * (driving ? 650 : 240) * dt, nx = who.x + Math.sin(yaw) * v, nz = who.y - Math.cos(yaw) * v;
+      if (!solid(nx, who.y)) who.x = Math.max(40, Math.min(SIZE - 40, nx));
+      if (!solid(who.x, nz)) who.y = Math.max(40, Math.min(SIZE - 40, nz));
+      hero.step += dt * 12;
+    }
+    if (driving) { car.a = yaw; hero.x = car.x; hero.y = car.y; }
+    const n = built().find(b => Math.hypot(b.x - hero.x, b.y + b.dir * 90 - hero.y) < 220) || null;
     if (n?.m.id !== near?.m.id) { near = n; const b = $('#open'); if (b) { b.hidden = !n; if (n) b.textContent = 'Open: ' + n.m.title.slice(0, 22); } }
   }
-  draw(now); requestAnimationFrame(frame);
+  // Nothing is drawn behind an open screen, which saves battery.
+  if ($('#sheet').hidden) draw(now);
+  requestAnimationFrame(frame);
 }
+function drivePad() { stick = { x: (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0), y: (keys.ArrowDown ? 1 : 0) - (keys.ArrowUp ? 1 : 0) }; }
 const keys = {};
-addEventListener('keydown', e => { if (!$('#sheet').hidden) return; keys[e.key] = 1; drive(); });
-addEventListener('keyup', e => { delete keys[e.key]; drive(); });
-function drive() { stick = { x: (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0), y: (keys.ArrowDown ? 1 : 0) - (keys.ArrowUp ? 1 : 0) }; }
-cv.addEventListener('pointerdown', e => {
-  if (!user || film) return;
-  const camX = Math.max(W / 2, Math.min(SIZE - W / 2, hero.x)), camY = Math.max(H / 2, Math.min(SIZE - H / 2, hero.y - 40));
-  const x = e.clientX - W / 2 + camX, y = e.clientY - H / 2 + camY;
-  const b = built().find(b => Math.abs(b.x - x) < 55 && y > b.y - 110 && y < b.y + 25);
-  if (b) openMemory(b.m.id); else goal = { x, y };
+addEventListener('keydown', e => { if (!$('#sheet').hidden) return; keys[e.key] = 1; drivePad(); });
+addEventListener('keyup', e => { delete keys[e.key]; drivePad(); });
+// Drag the screen to look around; tap a building to open it.
+cv.addEventListener('pointerdown', e => { if (user && !film) { drag = { x: e.clientX, y: e.clientY, last: e.clientX, moved: false, id: e.pointerId }; cv.setPointerCapture(e.pointerId); } });
+cv.addEventListener('pointermove', e => { if (!drag || e.pointerId !== drag.id) return; if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 8) drag.moved = true; if (drag.moved) { yaw -= (e.clientX - drag.last) * .006; goal = null; if (driving) car.a = yaw; } drag.last = e.clientX; });
+cv.addEventListener('pointerup', e => {
+  if (!drag || e.pointerId !== drag.id) return; const tap = !drag.moved; drag = null; if (!tap) return;
+  let best = null;
+  for (const b of built()) { const p = project(b.x, 100, b.y); if (p) { const d = Math.hypot(p[0] - e.clientX, p[1] - e.clientY); if (d < 90 * 700 / Math.max(400, p[2]) && (!best || p[2] < best.w)) best = { id: b.m.id, w: p[2] }; } }
+  if (best) return openMemory(best.id);
+  // otherwise walk to the tapped spot on the ground
+  const f = [look[0] - eye[0], look[1] - eye[1], look[2] - eye[2]], l = Math.hypot(...f); f.forEach((v, i) => f[i] = v / l);
+  const r = [-f[2], 0, f[0]], rl = Math.hypot(...r); r.forEach((v, i) => r[i] = v / rl);
+  const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]], k = Math.tan((W / H < 1 ? 66 : 52) * Math.PI / 360);
+  const sx = (e.clientX / W * 2 - 1) * k * W / H, sy = (1 - e.clientY / H * 2) * k, ray = f.map((v, i) => v + r[i] * sx + u[i] * sy);
+  if (ray[1] < -.02) { const d = -eye[1] / ray[1]; goal = { x: eye[0] + ray[0] * d, y: eye[2] + ray[2] * d }; }
 });
 
 /* ---------- screens ---------- */
@@ -162,7 +264,7 @@ function home() {
   }
   const days = Math.ceil((Date.parse('2028-01-01T00:00:00+03:00') - Date.now()) / 864e5), until = Math.ceil((Date.parse('2027-01-01T00:00:00+03:00') - Date.now()) / 864e5);
   $('#ui').innerHTML = `<div class="top"><div><h1>${esc(user.name.split(' ')[0])}'s village</h1><p>${until > 0 ? `2027 begins in ${until} day${until === 1 ? "" : "s"}` : `${Math.max(0, days)} days left of 2027`} · ${memories.length} memories</p></div><button class="quiet" data-a="menu">Menu</button></div>
-  <div class="bottom"><div id="joy" aria-label="Walk"><div id="knob"></div></div><div class="side"><button id="open" class="quiet" data-a="near" hidden></button><button class="big" data-a="add">+ Save a moment</button></div></div>`;
+  <div class="bottom"><div id="joy" aria-label="Walk"><div id="knob"></div></div><div class="side"><button class="quiet" data-a="drive">${driving ? "Get out" : "Drive the car"}</button><button id="open" class="quiet" data-a="near" hidden></button><button class="big" data-a="add">+ Save a moment</button></div></div>`;
   near = null;
   const joy = $('#joy'), knob = $('#knob'); let id = null;
   const move = e => { const r = joy.getBoundingClientRect(); let x = (e.clientX - r.left - 59) / 42, y = (e.clientY - r.top - 59) / 42, m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; } stick = { x, y }; goal = null; knob.style.transform = `translate(${x * 32}px,${y * 32}px)`; };
@@ -214,7 +316,7 @@ async function cutout(file) {
 }
 async function openMemory(id) {
   const { memory: m } = await api('/memories/' + id);
-  sheet(`<h2>${esc(m.title)}</h2><p class="muted">${esc(KIND[m.kind])} · ${esc(m.day)}</p>${m.photo ? `<img src="${esc(m.photo)}" alt="">` : ''}<p class="pre">${esc(m.body)}</p>${m.voice ? `<audio controls src="${esc(m.voice)}"></audio>` : ''}
+  sheet(`<h2>${esc(m.title)}</h2><p class="muted">${esc(KIND[m.kind])} · ${esc(m.day)}</p>${m.photo ? `<img src="${esc(m.photo)}" alt="">` : BUILTIN[m.kind] ? `<img src="/pics/${BUILTIN[m.kind]}.webp" alt="">` : ''}<p class="pre">${esc(m.body)}</p>${m.voice ? `<audio controls src="${esc(m.voice)}"></audio>` : ''}
     <div class="row"><button data-a="close">Back to the village</button><button class="quiet" data-a="remove" data-id="${esc(m.id)}">Remove</button></div>`);
   say(m.kind);
 }
@@ -223,6 +325,12 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 const A = {
   close,
+  drive: () => {
+    driving = !driving; goal = null;
+    if (driving) { if (Math.hypot(car.x - hero.x, car.y - hero.y) > 350) { car.x = hero.x; car.y = hero.y; car.a = yaw; } yaw = car.a; }
+    else { hero.x = car.x - Math.cos(yaw) * 95; hero.y = car.y - Math.sin(yaw) * 95; }
+    home();
+  },
   install: async () => { installer?.prompt(); installer = null; home(); },
   join: () => form('Start your village', 'register', field('Your name', 'name', 'required minlength="2" autocomplete="name"') + field('Email', 'email', 'type="email" required autocomplete="email"') + field('Password (at least 8 characters)', 'password', 'type="password" required minlength="8" autocomplete="new-password"') +
     `<label style="font-weight:400"><input type="checkbox" name="consent" required>I agree. My memories are private, except dreams I choose to share as stars. The keeper of this village can see my name, email, how many memories I have and when I visit. I will not post anything harmful.</label>`, 'Start my village'),
@@ -266,13 +374,13 @@ const A = {
   film: async () => {
     if (!memories.length) return toast('Save a moment first, then play your film.');
     close(); $('#ui').innerHTML = '<div class="cap" id="cap" aria-live="polite"></div><div class="bottom"><button class="quiet" data-a="stop">Stop the film</button></div>';
-    const run = film = { at: { x: MID, y: MID } }, wait = ms => new Promise(r => setTimeout(r, ms));
+    const run = film = { at: { x: MID, y: MID - 400 } }, wait = ms => new Promise(r => setTimeout(r, ms));
     const cap = t => { const c = $('#cap'); if (c) c.textContent = t; };
     cap('My year, 2027'); say('year'); await wait(3500);
     let i = 0;
     for (const m of memories) {
       if (film !== run) return;
-      if (m.kind !== 'dream') { const b = built().find(b => b.m.id === m.id); run.at = { x: b.x, y: b.y }; } else run.at = { x: MID, y: MID - 300 };
+      if (m.kind !== 'dream') { const b = built().find(b => b.m.id === m.id); run.at = b; } else run.at = { x: MID, y: MID, sky: true };
       cap(`${m.day}: ${m.title}`); chime(i++ % 5);
       let ms = 3200;
       if (m.has_voice) { try { const { memory } = await api('/memories/' + m.id); speaking?.pause(); speaking = new Audio(memory.voice); await speaking.play(); await new Promise(r => { speaking.onended = speaking.onpause = r; setTimeout(r, 30000); }); ms = 800; } catch {} }
@@ -291,7 +399,7 @@ const F = {
     const file = el.querySelector('[name=photo]').files[0];
     const { id } = await api('/memories', 'POST', { kind: d.kind, title: d.title, body: d.body, day: d.day, star: d.star === 'on', photo: file ? await shrink(file) : null, voice: clip });
     await load(); await loadStars(); close(); home(); born = id; bornAt = performance.now() / 1000;
-    const b = built().find(b => b.m.id === id); if (b) { hero.x = b.x; hero.y = b.y + 80; goal = null; }
+    const b = built().find(b => b.m.id === id); if (b) { driving = false; hero.x = b.x; hero.y = b.y + b.dir * 320; yaw = b.dir > 0 ? 0 : Math.PI; goal = null; home(); }
     say(d.kind) || chime(); toast(d.kind === 'dream' ? 'A new star is shining.' : 'Your village has grown.');
   },
   bye: async d => { await api('/delete-account', 'POST', d); user = null; memories = []; close(); home(); toast('Your account is deleted.'); },

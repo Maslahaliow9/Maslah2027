@@ -2,7 +2,7 @@
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const KIND = { learn: 'Something I learned (a school)', family: 'Time with family (a home)', work: 'Work I finished (a market stall)', kind: 'A kind deed (a tree)', dream: 'A big dream (a star)' };
-const LINE = { welcome: 'Welcome to my village.', year: 'This is my year, 2027.', building: 'A new building has grown.', learn: 'I learned something new.', family: 'Time with my family.', work: 'Work well done.', kind: 'A kind deed, a new tree.', dream: 'A new star for my dream.', morning: 'Good morning.', night: 'Good night.', thanks: 'Thank you for visiting. Come again.' };
+const LINE = { welcome: 'Welcome to my city.', year: 'This is my year, 2027.', building: 'A new building has grown.', learn: 'I learned something new.', family: 'Time with my family.', work: 'Work well done.', kind: 'A kind deed, a new tree.', dream: 'A new star for my dream.', morning: 'Good morning.', night: 'Good night.', thanks: 'Thank you for visiting. Come again.' };
 const PIC = { walker: 'Person who walks (full body, standing)', learn: 'School', family: 'Home', work: 'Market stall', kind: 'Tree', well: 'Well', camel: 'Cow or camel', goat: 'Goat' };
 const pics = {}, photos = {};
 const picture = src => { const i = new Image(); i.src = src; return i; };
@@ -35,7 +35,7 @@ function noise(at, length, level, freq, out = master) {
   if (!hiss) { hiss = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = hiss.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
   const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = hiss; f.type = 'bandpass'; f.frequency.value = freq; g.gain.setValueAtTime(level, at); g.gain.exponentialRampToValueAtTime(.0001, at + length); s.connect(f); f.connect(g); g.connect(out); s.start(at, Math.random() * .5); s.stop(at + length);
 }
-// A gentle four-chord tune with a hand drum, written for this village.
+// A gentle four-chord tune with a hand drum, written for this city.
 const CHORDS = [[0, 3, 7], [-4, 0, 3], [3, 7, 10], [-2, 2, 5]];
 const TUNE = [12, null, 15, 17, 19, null, 17, 15, 12, null, 10, 12, 15, null, null, null, 19, null, 22, 19, 17, null, 15, 17, 12, null, 10, 7, 12, null, null, null];
 let step = 0, nextAt = 0;
@@ -74,7 +74,7 @@ const sfx = {
   bleat: () => live() && [0, .09, .18].forEach((d, i) => tone(520 - i * 20, ac.currentTime + d, .1, .05, 'sawtooth')),
   bird: () => live() && [0, .11, .24].forEach(d => tone(2200 + Math.random() * 900, ac.currentTime + d, .08, .035, 'sine', master, 3200))
 };
-// Called every frame: the engine follows the car, and now and then the village makes its own noises.
+// Called every frame: the engine follows the car, and now and then the city makes its own noises.
 let quietFor = 2;
 function soundscape(dt, dark, speed, goatNear) {
   if (!live()) return;
@@ -168,10 +168,10 @@ function card(img, x, z, h, rx = 1, rz = 0, y = 0) {
   const w = h * (img.naturalWidth || img.width) / (img.naturalHeight || img.height) / 2;
   quad(img, [x - rx * w, y + h, z - rz * w], [x + rx * w, y + h, z + rz * w], [x + rx * w, y, z + rz * w], [x - rx * w, y, z - rz * w]); return true;
 }
-function walker(img, x, z, h, rx, rz, phase) {
+function walker(img, x, z, h, rx, rz, phase, colour = [1, 1, 1, 1]) {
   if (!ready(img)) return;
   const w = h * img.naturalWidth / img.naturalHeight / 2, moving = phase !== null, bob = moving ? Math.abs(Math.sin(phase)) * 3 : 0, hip = h * .45;
-  const part = (l, r, top, bottom, u0, u1, v0, v1) => { const P = (k, y) => [x + rx * w * k, y, z + rz * w * k]; quad(img, P(l, top), P(r, top), P(r, bottom), P(l, bottom), [1, 1, 1, 1], u1, v1, u0, v0); };
+  const part = (l, r, top, bottom, u0, u1, v0, v1) => { const P = (k, y) => [x + rx * w * k, y, z + rz * w * k]; quad(img, P(l, top), P(r, top), P(r, bottom), P(l, bottom), colour, u1, v1, u0, v0); };
   part(-1, 1, h + bob, hip + bob, 0, 1, 0, .55);
   part(-1, 0, hip + bob, moving ? Math.max(0, Math.sin(phase)) * h * .09 : 0, 0, .5, .55, 1);
   part(0, 1, hip + bob, moving ? Math.max(0, -Math.sin(phase)) * h * .09 : 0, .5, 1, .55, 1);
@@ -253,13 +253,14 @@ function draw(now) {
   // well and entrance board
   block(MID + 250, 0, MID + 250, 80, 40, 80, '#8d8076'); floor(WHITE, MID + 225, MID + 225, MID + 275, MID + 275, 41, 1, 1, rgb('#2b5d8a'));
   if (keeperPhoto && ready(keeperPhoto)) { block(MID - 150, 0, MID + 200, 10, 80, 10, '#5a3722'); card(keeperPhoto, MID - 150, MID + 201, 90, 1, 0, 80); }
-  // villagers and animals
+  // cityrs and animals
+  gameWorld(t, right);
   const person = (img, x, z, h, phase) => { if (!seen(x, z, 2000) || Math.hypot(x - eye[0], z - eye[2]) < 170) return; shade(x, z, 28); walker(img, x, z, h, right[0], right[1], phase); };
-  movers = [];
+  movers = game.thieves.filter(e => !e.down).map(e => ({ x: e.x, y: e.y, r: 20 }));
   ['woman', 'man2', 'man', 'woman', 'man2', 'man', 'woman', 'man2'].forEach((who, i) => { const r = ROADS[1 + i % 3], x = 700 + ((i * 631 + t * (i % 2 ? 34 : -28)) % 4200 + 4200) % 4200, z = r + (i % 2 ? 1 : -1) * (HALF + 34); movers.push({ x, y: z, r: 20 }); person(stock[who], x, z, 118, t * 4.5 + i); });
   for (let i = 0; i < 7; i++) { const a = t * .05 + i * 2, x = MID + (i - 3) * 340 + Math.sin(a) * 130, z = MID + 450 + Math.cos(a) * 90, goat = i % 2 === 1; movers.push({ x, y: z, r: goat ? 26 : 45, goat }); if (seen(x, z, 2000) && Math.hypot(x - eye[0], z - eye[2]) > 170) { shade(x, z, goat ? 28 : 45); card(choose(goat ? 'goat' : 'camel'), x, z, goat ? 62 : 90, right[0], right[1]); } }
   if (driving || Math.hypot(car.x - eye[0], car.y - eye[2]) > 230) carModel();
-  if (!film && !driving) person(choose('walker'), hero.x, hero.y, 124, walking ? hero.step : null);
+  if (!film && !driving) { const p = lunge(); person(choose('walker'), p.x, p.y, 124, p.phase); }
   // dreams and the moon in the sky
   gl.uniform1f(U.dim, 1); gl.uniform1f(U.far, 1e9); gl.uniform1f(U.cut, .05); gl.depthMask(false);
   const sky = (az, el, s, colour) => { const x = eye[0] + Math.sin(az) * 3000, z = eye[2] - Math.cos(az) * 3000, rx = Math.cos(az) * s, rz = Math.sin(az) * s; quad(STAR, [x - rx, el + s, z - rz], [x + rx, el + s, z + rz], [x + rx, el - s, z + rz], [x - rx, el - s, z - rz], colour); };
@@ -270,6 +271,7 @@ function draw(now) {
   // names over your buildings
   o2.clearRect(0, 0, W, H); o2.font = '700 13px Karla,sans-serif'; o2.textAlign = 'center'; o2.lineWidth = 4;
   for (const b of all) { const p = project(b.x, b.m.kind === 'kind' ? 285 : 240, b.y); if (p && p[2] < 1300) { const label = b.m.title.length > 24 ? b.m.title.slice(0, 23) + '…' : b.m.title; o2.strokeStyle = '#1a1020cc'; o2.strokeText(label, p[0], p[1]); o2.fillStyle = '#fff'; o2.fillText(label, p[0], p[1]); } }
+  gameHUD();
 }
 // Each moment's own photo stands beside its building. Fetched only when you come near.
 function memoryPhoto(id, x, z, dir) {
@@ -280,7 +282,7 @@ function memoryPhoto(id, x, z, dir) {
 }
 // What you cannot pass through: walls, trees, lamps, the well, people and animals.
 const dims = (name, h) => { const i = choose(name), a = ready(i) ? i.naturalWidth / i.naturalHeight : 1.5; return h * a > 330 ? [330, 330 / a] : [h * a, h]; };
-const TREES = Array.from({ length: 130 }, (_, i) => ({ x: rnd(i + 50) * SIZE, y: rnd(i + 70) * SIZE, h: 170 + rnd(i) * 120 })).filter(t => ROADS.every(r => Math.abs(t.x - r) > 210 && Math.abs(t.y - r) > 430));
+const TREES = Array.from({ length: 130 }, (_, i) => ({ x: rnd(i + 50) * SIZE, y: rnd(i + 70) * SIZE, h: 170 + rnd(i) * 120 })).filter(t => ROADS.every(r => Math.abs(t.x - r) > 210 && Math.abs(t.y - r) > 430) && Object.values({ a: { x: 4050, y: 5300 }, b: { x: 1350, y: 5300 }, c: { x: 3150, y: 330 } }).every(a => Math.abs(t.x - a.x) > 460 || Math.abs(t.y - a.y) > 380));
 let movers = [], walls = [], posts = [];
 function solids() {
   walls = []; posts = [{ x: MID + 250, y: MID + 250, r: 55 }, { x: MID - 150, y: MID + 200, r: 12 }];
@@ -291,15 +293,16 @@ function solids() {
   for (const r of ROADS) for (let s = 450; s < SIZE; s += 450) if (ROADS.every(q => Math.abs(s - q) > 200)) posts.push({ x: s, y: r - HALF - 40, r: 10 });
 }
 const hitsWall = (x, z, r) => walls.some(([a, b, c, d]) => x > a - r && x < b + r && z > c - r && z < d + r);
-const hits = (x, z, r) => x < 40 || z < 40 || x > SIZE - 40 || z > SIZE - 40 || hitsWall(x, z, r) || posts.some(p => Math.hypot(x - p.x, z - p.y) < r + p.r) || movers.some(p => Math.hypot(x - p.x, z - p.y) < r + p.r);
+const hits = (x, z, r) => x < 40 || z < 40 || x > SIZE - 40 || z > SIZE - 40 || hitsWall(x, z, r) || posts.some(p => Math.hypot(x - p.x, z - p.y) < r + p.r) || (r > 30 || !game.thieves.length) && movers.some(p => Math.hypot(x - p.x, z - p.y) < r + p.r);
 // The car is long, so its front, middle and back are all checked.
 const carHits = (x, z, a) => [-66, 0, 66].some(k => hits(x + Math.sin(a) * k, z - Math.cos(a) * k, 50));
 
 let last = 0, speed = 0, shake = 0, stride = 0, walking = false;
 function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000) || 0; last = now; walking = false;
-  if (user && !film && $('#sheet').hidden) {
+  if (playing && !film && $('#sheet').hidden) {
     solids();
+    gameUpdate(dt);
     let turn = stick.x, go = -stick.y;
     if (driving) {
       // Like a real car: it gathers speed, rolls, brakes, and only turns while moving.
@@ -358,7 +361,7 @@ const keys = {};
 addEventListener('keydown', e => { if (!$('#sheet').hidden) return; keys[e.key] = 1; drivePad(); });
 addEventListener('keyup', e => { delete keys[e.key]; drivePad(); });
 // Drag the screen to look around; tap a building to open it.
-cv.addEventListener('pointerdown', e => { if (user && !film) { drag = { x: e.clientX, y: e.clientY, last: e.clientX, moved: false, id: e.pointerId }; cv.setPointerCapture(e.pointerId); } });
+cv.addEventListener('pointerdown', e => { if (playing && !film) { drag = { x: e.clientX, y: e.clientY, last: e.clientX, moved: false, id: e.pointerId }; cv.setPointerCapture(e.pointerId); } });
 cv.addEventListener('pointermove', e => { if (!drag || e.pointerId !== drag.id) return; if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 8) drag.moved = true; if (drag.moved) { yaw -= (e.clientX - drag.last) * .006; goal = null; if (driving) car.a = yaw; } drag.last = e.clientX; });
 cv.addEventListener('pointerup', e => {
   if (!drag || e.pointerId !== drag.id) return; const tap = !drag.moved; drag = null; if (!tap) return;
@@ -377,15 +380,17 @@ cv.addEventListener('pointerup', e => {
 function sheet(html) { const s = $('#sheet'); s.innerHTML = `<div class="card">${html}</div>`; s.hidden = false; stick = { x: 0, y: 0 }; }
 const close = () => { $('#sheet').hidden = true; recorder?.state === 'recording' && recorder.stop(); };
 function home() {
-  $('#intro').hidden = !!user;
-  if (!user) {
-    $('#ui').innerHTML = `<div class="bottom" style="justify-content:center;flex-wrap:wrap"><button class="big" data-a="join">Start my village</button><button class="quiet big" data-a="signin">Sign in</button>${installer ? '<button class="quiet big" data-a="install">Install app</button>' : ''}</div>`;
+  if (user) playing = true;
+  $('#intro').hidden = playing;
+  shown = '';
+  if (!playing) {
+    $('#ui').innerHTML = `<div class="bottom" style="justify-content:center"><button class="big" data-a="play">Play now</button><button class="quiet big" data-a="signin">Sign in</button><button class="quiet big" data-a="join">Create account</button>${installer ? '<button class="quiet big" data-a="install">Install app</button>' : ''}</div>`;
     return;
   }
-  const days = Math.ceil((Date.parse('2028-01-01T00:00:00+03:00') - Date.now()) / 864e5), until = Math.ceil((Date.parse('2027-01-01T00:00:00+03:00') - Date.now()) / 864e5);
-  $('#ui').innerHTML = `<div class="top"><div><h1>${esc(user.name.split(' ')[0])}'s village</h1><p>${until > 0 ? `2027 begins in ${until} day${until === 1 ? "" : "s"}` : `${Math.max(0, days)} days left of 2027`} · ${memories.length} memories</p></div><button class="quiet" data-a="menu">Menu</button></div>
-  <div class="bottom"><div id="joy" aria-label="Walk"><div id="knob"></div></div><div class="side"><button class="quiet" data-a="drive">${driving ? "Get out" : "Drive the car"}</button>${driving ? '<button class="quiet" data-a="horn">Horn</button>' : ""}<button id="open" class="quiet" data-a="near" hidden></button><button class="big" data-a="add">+ Save a moment</button></div></div>`;
-  near = null;
+  $('#ui').innerHTML = `<div class="top"><div class="stats"><h1>Maslah City</h1><p id="money"></p><div class="bar" aria-label="Health"><div id="hp"></div></div><p id="mission" role="status"></p></div><button class="quiet" data-a="menu">Menu</button></div>
+  <div class="bottom"><div id="joy" aria-label="Move"><div id="knob"></div></div><div class="side"><button id="open" class="quiet" data-a="near" hidden></button><button class="quiet" data-a="drive">${driving ? 'Get out' : 'Drive the car'}</button>${driving ? '<button class="big" data-a="horn">Horn</button>' : '<div class="fight"><button class="big" data-hit="kick">Kick</button><button class="big" data-hit="punch">Punch</button></div>'}</div></div>`;
+  near = null; hud();
+  document.querySelectorAll('[data-hit]').forEach(b => b.onpointerdown = e => { e.preventDefault(); startSound(); attack(b.dataset.hit); });
   const joy = $('#joy'), knob = $('#knob'); let id = null;
   const move = e => { const r = joy.getBoundingClientRect(); let x = (e.clientX - r.left - 59) / 42, y = (e.clientY - r.top - 59) / 42, m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; } stick = { x, y }; goal = null; knob.style.transform = `translate(${x * 32}px,${y * 32}px)`; };
   joy.onpointerdown = e => { id = e.pointerId; joy.setPointerCapture(id); move(e); };
@@ -437,7 +442,7 @@ async function cutout(file) {
 async function openMemory(id) {
   const { memory: m } = await api('/memories/' + id);
   sheet(`<h2>${esc(m.title)}</h2><p class="muted">${esc(KIND[m.kind])} · ${esc(m.day)}</p>${m.photo ? `<img src="${esc(m.photo)}" alt="">` : BUILTIN[m.kind] ? `<img src="/pics/${BUILTIN[m.kind]}.webp" alt="">` : ''}<p class="pre">${esc(m.body)}</p>${m.voice ? `<audio controls src="${esc(m.voice)}"></audio>` : ''}
-    <div class="row"><button data-a="close">Back to the village</button><button class="quiet" data-a="remove" data-id="${esc(m.id)}">Remove</button></div>`);
+    <div class="row"><button data-a="close">Back to the game</button><button class="quiet" data-a="remove" data-id="${esc(m.id)}">Remove</button></div>`);
   say(m.kind);
 }
 let installer = null;
@@ -445,12 +450,14 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 const A = {
   close,
+  play: () => { playing = true; home(); chime(); },
+  skip: () => { game.job = null; game.thieves = []; game.wait = 1; close(); },
   drive: () => toggleCar(),
   horn: () => sfx.horn(),
   mute: () => mute(),
   install: async () => { installer?.prompt(); installer = null; home(); },
-  join: () => form('Start your village', 'register', field('Your name', 'name', 'required minlength="2" autocomplete="name"') + field('Email', 'email', 'type="email" required autocomplete="email"') + field('Password (at least 8 characters)', 'password', 'type="password" required minlength="8" autocomplete="new-password"') +
-    `<label style="font-weight:400"><input type="checkbox" name="consent" required>I agree. My memories are private, except dreams I choose to share as stars. The keeper of this village can see my name, email, how many memories I have and when I visit. I will not post anything harmful.</label>`, 'Start my village'),
+  join: () => form('Create your account', 'register', field('Your name', 'name', 'required minlength="2" autocomplete="name"') + field('Email', 'email', 'type="email" required autocomplete="email"') + field('Password (at least 8 characters)', 'password', 'type="password" required minlength="8" autocomplete="new-password"') +
+    `<label style="font-weight:400"><input type="checkbox" name="consent" required>I agree. My memories are private, except dreams I choose to share as stars. The keeper of this city can see my name, email, how many memories I have and when I visit. I will not post anything harmful.</label>`, 'Create account'),
   signin: () => form('Welcome back', 'login', field('Email', 'email', 'type="email" required autocomplete="email"') + field('Password', 'password', 'type="password" required autocomplete="current-password"'), 'Sign in', '<div class="row"><button class="quiet" data-a="forgot">Forgot password</button></div>'),
   forgot: () => form('Reset password', 'recover', field('Email', 'email', 'type="email" required') + field('Recovery code', 'code', 'required') + field('New password', 'password', 'type="password" required minlength="8"'), 'Set new password'),
   add: () => {
@@ -458,29 +465,29 @@ const A = {
     form('Save a moment', 'memory', `<label>What kind of moment?<select name="kind">${Object.entries(KIND).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>` + field('Short title', 'title', 'required minlength="2" maxlength="60"') +
       `<label>The story<textarea name="body" rows="3" maxlength="800"></textarea></label>` + field('Date', 'day', `type="date" required value="${today}" max="${today}"`) + `<label>Photo (optional)<input type="file" name="photo" accept="image/*"></label>
       <div class="row"><button type="button" class="quiet" data-a="rec">Record a voice note</button><span id="recok" class="muted"></span></div>
-      <label style="font-weight:400;margin-top:10px"><input type="checkbox" name="star">If it is a dream, show its title and my first name to everyone as a star</label>`, 'Grow my village');
+      <label style="font-weight:400;margin-top:10px"><input type="checkbox" name="star">If it is a dream, show its title and my first name to everyone as a star</label>`, 'Save it');
   },
   rec: (d, b) => record(b, data => { clip = data; const s = $('#recok'); if (s) s.textContent = 'Voice note ready.'; }),
   near: () => near && openMemory(near.m.id),
   remove: async (d, b) => { if (b.textContent !== 'Tap again to remove') return b.textContent = 'Tap again to remove'; await api('/memories/' + d.id, 'DELETE'); await load(); close(); home(); },
-  menu: () => sheet(`<h2>Menu</h2><div class="row"><button data-a="film">Play the film of my year</button><button class="quiet" data-a="list">All my memories</button><button class="quiet" data-a="starlist">Stars from others</button>${installer ? '<button class="quiet" data-a="install">Install app</button>' : ''}${user.admin ? '<button class="quiet" data-a="keeper">Keeper’s room</button>' : '<button class="quiet" data-a="claim">I am the keeper</button>'}<button class="quiet" data-a="out">Sign out</button><button class="quiet" data-a="bye">Delete my account</button></div><div class="row"><button data-a="close">Back to the village</button></div>`),
+  menu: () => sheet(`<h2>Menu</h2><div class="row"><button data-a="close">Back to the game</button><button class="quiet" data-a="skip">Give me another job</button>${installer ? '<button class="quiet" data-a="install">Install app</button>' : ''}</div><h3>My 2027 moments</h3>${user ? `<p class="muted">Each moment you save builds a new place in your city.</p><div class="row"><button data-a="add">Save a moment</button><button class="quiet" data-a="film">Play the film of my year</button><button class="quiet" data-a="list">All my memories</button><button class="quiet" data-a="starlist">Stars from others</button>${user.admin ? '<button class="quiet" data-a="keeper">Keeper’s room</button>' : '<button class="quiet" data-a="claim">I am the keeper</button>'}<button class="quiet" data-a="out">Sign out</button><button class="quiet" data-a="bye">Delete my account</button></div>` : '<p class="muted">Create a free account to save moments and grow your own city.</p><div class="row"><button class="quiet" data-a="join">Create account</button><button class="quiet" data-a="signin">Sign in</button></div>'}`),
   list: () => sheet(`<h2>My memories</h2>${memories.map(m => `<div class="item"><button class="quiet" data-a="see" data-id="${esc(m.id)}">${esc(m.title)}</button> <span class="muted">${esc(m.day)}</span></div>`).join('') || '<p class="muted">Nothing yet. Save your first moment.</p>'}<div class="row"><button data-a="close">Close</button></div>`),
   see: d => openMemory(d.id),
   starlist: () => sheet(`<h2>Stars from others</h2>${stars.map(s => `<div class="item"><b>${esc(s.who)}</b>: ${esc(s.title)} <button class="quiet" data-a="report" data-id="${esc(s.id)}">Report</button></div>`).join('') || '<p class="muted">No shared dreams yet.</p>'}<div class="row"><button data-a="close">Close</button></div>`),
   report: async d => { await api(`/stars/${d.id}/report`, 'POST', {}); toast('Reported. Thank you.'); },
-  out: async () => { await api('/logout', 'POST', {}); user = null; memories = []; close(); home(); },
-  bye: () => form('Delete my account', 'bye', '<p>This removes your village and every memory for good.</p>' + field('Your password', 'password', 'type="password" required'), 'Delete everything'),
+  out: async () => { await api('/logout', 'POST', {}); user = null; memories = []; playing = false; close(); home(); },
+  bye: () => form('Delete my account', 'bye', '<p>This removes your city and every memory for good.</p>' + field('Your password', 'password', 'type="password" required'), 'Delete everything'),
   claim: () => form('Keeper setup', 'claim', field('Setup code', 'code', 'type="password" required'), 'Become the keeper'),
   keeper: async () => {
     const d = await api('/admin');
-    sheet(`<h2>Keeper’s room</h2><p><b>${d.totals.users}</b> villagers · <b>${d.totals.active}</b> visited this week · <b>${d.totals.memories}</b> memories</p><p class="muted">${d.kinds.map(k => `${esc(k.kind)}: ${k.n}`).join(' · ')}</p>
-    <h3>Entrance photo</h3><p class="muted">Everyone who opens the village can see it.</p><input type="file" accept="image/*" id="kphoto">
-    <h3>Real pictures for the village</h3><p class="muted">Everyone sees these. A picture on a plain white background looks best. Use your own photos or pictures you are allowed to use.</p>${Object.entries(PIC).map(([k, v]) => `<div class="item"><label>${v} ${d.voice.includes('pic-' + k) ? '(added)' : ''}<input type="file" accept="image/*" data-pic="pic-${k}"></label>${d.voice.includes('pic-' + k) ? `<button class="quiet" data-a="nopic" data-k="pic-${k}">Remove</button>` : ''}</div>`).join('')}
+    sheet(`<h2>Keeper’s room</h2><p><b>${d.totals.users}</b> cityrs · <b>${d.totals.active}</b> visited this week · <b>${d.totals.memories}</b> memories</p><p class="muted">${d.kinds.map(k => `${esc(k.kind)}: ${k.n}`).join(' · ')}</p>
+    <h3>Entrance photo</h3><p class="muted">Everyone who opens the city can see it.</p><input type="file" accept="image/*" id="kphoto">
+    <h3>Real pictures for the city</h3><p class="muted">Everyone sees these. A picture on a plain white background looks best. Use your own photos or pictures you are allowed to use.</p>${Object.entries(PIC).map(([k, v]) => `<div class="item"><label>${v} ${d.voice.includes('pic-' + k) ? '(added)' : ''}<input type="file" accept="image/*" data-pic="pic-${k}"></label>${d.voice.includes('pic-' + k) ? `<button class="quiet" data-a="nopic" data-k="pic-${k}">Remove</button>` : ''}</div>`).join('')}
     <h3>Your voice</h3><p class="muted">Press Record, say the line, then press Stop. Everyone can hear these.</p>${Object.entries(LINE).map(([k, v]) => `<div class="item">${esc(v)} ${d.voice.includes(k) ? '<b>Recorded</b>' : ''}<div class="row"><button data-a="kline" data-k="${k}">Record</button><button class="quiet" data-a="klisten" data-k="${k}">Listen</button></div></div>`).join('')}
     <h3>Villagers</h3>${d.users.map(u => `<div class="item"><b>${esc(u.name)}</b> ${esc(u.email)}<br><span class="muted">${u.memories} memories · last visit ${new Date(u.seen).toLocaleDateString()}</span> <button class="quiet" data-a="block" data-id="${esc(u.id)}" data-on="${u.blocked ? '' : 1}">${u.blocked ? 'Unblock' : 'Block'}</button></div>`).join('')}
     <h3>Shared stars</h3>${d.stars.map(s => `<div class="item">${esc(s.title)} <span class="muted">${s.reports} report(s)</span> <button class="quiet" data-a="star" data-id="${esc(s.id)}" data-on="${s.hidden ? '' : 1}">${s.hidden ? 'Show' : 'Hide'}</button></div>`).join('') || '<p class="muted">None yet.</p>'}
     <div class="row"><button data-a="close">Close</button></div>`);
-    document.querySelectorAll('[data-pic]').forEach(el => el.onchange = async () => { try { await api('/admin/asset', 'POST', { key: el.dataset.pic, data: await cutout(el.files[0]) }); await loadVoice(); toast('Picture added to the village.'); A.keeper(); } catch (x) { toast(x.message); } });
+    document.querySelectorAll('[data-pic]').forEach(el => el.onchange = async () => { try { await api('/admin/asset', 'POST', { key: el.dataset.pic, data: await cutout(el.files[0]) }); await loadVoice(); toast('Picture added to the city.'); A.keeper(); } catch (x) { toast(x.message); } });
     $('#kphoto').onchange = async e => { try { await api('/admin/asset', 'POST', { key: 'photo', data: await shrink(e.target.files[0], 500) }); await loadVoice(); toast('Entrance photo saved.'); } catch (x) { toast(x.message); } };
   },
   kline: (d, b) => record(b, async data => { try { await api('/admin/asset', 'POST', { key: d.k, data }); await loadVoice(); toast('Saved.'); A.keeper(); } catch (x) { toast(x.message); } }),
@@ -517,7 +524,7 @@ const F = {
     const { id } = await api('/memories', 'POST', { kind: d.kind, title: d.title, body: d.body, day: d.day, star: d.star === 'on', photo: file ? await shrink(file) : null, voice: clip });
     await load(); await loadStars(); close(); home(); born = id; bornAt = performance.now() / 1000;
     const b = built().find(b => b.m.id === id); if (b) { driving = false; speed = 0; hero.x = b.x; hero.y = b.y + b.dir * 320; yaw = b.dir > 0 ? 0 : Math.PI; goal = null; home(); }
-    say(d.kind) || chime(); toast(d.kind === 'dream' ? 'A new star is shining.' : 'Your village has grown.');
+    say(d.kind) || chime(); toast(d.kind === 'dream' ? 'A new star is shining.' : 'Your city has grown.');
   },
   bye: async d => { await api('/delete-account', 'POST', d); user = null; memories = []; close(); home(); toast('Your account is deleted.'); },
   claim: async d => { await api('/claim', 'POST', d); user.admin = true; close(); A.keeper(); }

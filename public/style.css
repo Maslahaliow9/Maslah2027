@@ -31,3 +31,5 @@ input[type=checkbox]{display:inline;width:auto;margin:0 8px 0 0}
 #labels{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}.side{align-items:stretch}
 #snd{position:fixed;z-index:2;right:14px;top:calc(62px + env(safe-area-inset-top));padding:8px 11px;font-size:13px}
 #intro{top:calc(106px + env(safe-area-inset-top))}
+.stats{max-width:min(330px,72vw)}.bar{width:150px;height:9px;border-radius:6px;background:#1a1020;margin:5px 0;overflow:hidden}#hp{height:100%;background:#43d17a}#mission{color:#fff;font-weight:700}
+.fight{display:flex;gap:8px}.fight button{min-width:80px;touch-action:none;user-select:none}#snd{top:calc(62px + env(safe-area-inset-top))}

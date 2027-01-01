@@ -1,4 +1,4 @@
-// Maslah 2027 API. A user only ever reads or changes their own memories.
+// Maslah City API. A user only ever reads or changes their own memories.
 const DAY = 864e5, enc = new TextEncoder();
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
 const sha = async s => hex(await crypto.subtle.digest('SHA-256', enc.encode(s)));
@@ -60,7 +60,7 @@ async function handle(req, env, url, body) {
     await limit(env, 'reg:' + ip, 30, 36e5);
     if (body.consent !== true) fail(400, 'Please tick the box to agree.');
     const mail = email(body.email), pass = password(body.password), name = text(body.name, 'Your name', 2, 60);
-    if (await one(env, 'SELECT 1 x FROM users WHERE email=?', mail)) fail(409, 'That email already has a village. Sign in instead.');
+    if (await one(env, 'SELECT 1 x FROM users WHERE email=?', mail)) fail(409, 'That email already has an account. Sign in instead.');
     const id = crypto.randomUUID(), salt = rand(16), recovery = rand(8).toUpperCase(), now = Date.now();
     await run(env, 'INSERT INTO users(id,email,name,pass,salt,recovery,created,seen) VALUES(?,?,?,?,?,?,?,?)', id, mail, name, await pbkdf(pass, salt), salt, await sha(recovery), now, now);
     return json({ user: me({ name, email: mail, created: now }), recovery }, 200, await session(env, id));
@@ -103,7 +103,7 @@ async function handle(req, env, url, body) {
   if (is('POST', /^\/memories$/)) {
     await limit(env, 'mem:' + user.id, 30, DAY);
     const n = await one(env, 'SELECT COUNT(*) n,COALESCE(SUM(COALESCE(length(photo),0)+COALESCE(length(voice),0)),0) bytes FROM memories WHERE user=?', user.id);
-    if (n.n >= 500) fail(409, 'Your village is full (500 memories).');
+    if (n.n >= 500) fail(409, 'Your city is full (500 memories).');
     const photo = media(body.photo, 'image', 280000, 'photo'), voice = media(body.voice, 'audio', 420000, 'voice note');
     if (n.bytes + (photo?.length || 0) + (voice?.length || 0) > 8e6) fail(409, 'You have used all your photo and voice space. You can still save words.');
     const kind = KINDS.includes(body.kind) ? body.kind : fail(400, 'Choose what kind of moment it is.');
@@ -129,12 +129,12 @@ async function handle(req, env, url, body) {
   if (is('POST', /^\/claim$/)) {
     await limit(env, 'claim:' + ip, 5, 36e5);
     if (!env.SETUP_CODE || await sha(String(body.code || '')) !== await sha(env.SETUP_CODE)) fail(403, 'That setup code is not right.');
-    if (await one(env, 'SELECT 1 x FROM users WHERE admin=1')) fail(409, 'This village already has a keeper.');
+    if (await one(env, 'SELECT 1 x FROM users WHERE admin=1')) fail(409, 'This city already has a keeper.');
     await run(env, 'UPDATE users SET admin=1 WHERE id=?', user.id);
     return json({ ok: 1 });
   }
 
-  if (!user.admin) fail(403, 'Only the village keeper can do that.');
+  if (!user.admin) fail(403, 'Only the keeper can do that.');
   // Admin sees counts and public stars, never anyone's private memories.
   if (is('GET', /^\/admin$/)) return json({
     totals: await one(env, 'SELECT (SELECT COUNT(*) FROM users) users,(SELECT COUNT(*) FROM users WHERE seen>?) active,(SELECT COUNT(*) FROM memories) memories', Date.now() - 7 * DAY),

@@ -1,4 +1,8 @@
-# Maslah 2027: your year as a living village
+# Maslah City
+
+A free 3D game that runs in the browser. Walk or drive around the town, take delivery jobs, race, and stop thieves. Money and level are saved on your device. On a keyboard: arrows move, J punches, K kicks.
+
+## Your 2027 moments
 
 Save the real moments of your 2027 and watch a desert village grow from them.
 

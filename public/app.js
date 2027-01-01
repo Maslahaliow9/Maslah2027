@@ -22,15 +22,76 @@ async function api(path, method = 'GET', body) {
 }
 let toastT; const toast = m => { $('#toast').textContent = m; clearTimeout(toastT); toastT = setTimeout(() => $('#toast').textContent = '', 4000); };
 
-/* ---------- sound ---------- */
-let ac, speaking;
-function chime(n = 0) {
+/* ---------- sound: everything is made in the browser, so nothing extra is downloaded ---------- */
+let ac, speaking, master, musicBus, engine, muted = false;
+try { muted = localStorage.getItem('muted') === '1'; } catch {}
+const NOTE = n => 220 * 2 ** (n / 12);
+function tone(freq, at, length, level, type = 'sine', out = master, slide) {
+  const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(freq, at); if (slide) o.frequency.exponentialRampToValueAtTime(slide, at + length);
+  g.gain.setValueAtTime(.0001, at); g.gain.exponentialRampToValueAtTime(level, at + .015); g.gain.exponentialRampToValueAtTime(.0001, at + length); o.connect(g); g.connect(out); o.start(at); o.stop(at + length + .05);
+}
+let hiss;
+function noise(at, length, level, freq, out = master) {
+  if (!hiss) { hiss = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = hiss.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = hiss; f.type = 'bandpass'; f.frequency.value = freq; g.gain.setValueAtTime(level, at); g.gain.exponentialRampToValueAtTime(.0001, at + length); s.connect(f); f.connect(g); g.connect(out); s.start(at, Math.random() * .5); s.stop(at + length);
+}
+// A gentle four-chord tune with a hand drum, written for this village.
+const CHORDS = [[0, 3, 7], [-4, 0, 3], [3, 7, 10], [-2, 2, 5]];
+const TUNE = [12, null, 15, 17, 19, null, 17, 15, 12, null, 10, 12, 15, null, null, null, 19, null, 22, 19, 17, null, 15, 17, 12, null, 10, 7, 12, null, null, null];
+let step = 0, nextAt = 0;
+function schedule() {
+  if (!ac || ac.state !== 'running') return;
+  if (nextAt < ac.currentTime) nextAt = ac.currentTime + .05;
+  while (nextAt < ac.currentTime + .6) {
+    const chord = CHORDS[Math.floor(step / 8) % 4], beat = step % 8;
+    if (beat === 0) for (const n of chord) tone(NOTE(n), nextAt, 2.5, .05, 'triangle', musicBus);
+    if (beat === 0 || beat === 5) tone(NOTE(chord[0] - 12), nextAt, .5, .16, 'sine', musicBus);
+    if (beat === 0 || beat === 3 || beat === 6) tone(130, nextAt, .18, .18, 'sine', musicBus, 60);
+    noise(nextAt, beat % 2 ? .09 : .04, beat % 2 ? .06 : .03, 6500, musicBus);
+    const m = TUNE[step % TUNE.length]; if (m !== null) { tone(NOTE(m), nextAt, .55, .09, 'sine', musicBus); tone(NOTE(m + 12), nextAt, .25, .018, 'sine', musicBus); }
+    nextAt += .31; step++;
+  }
+}
+function startSound() {
+  if (ac) { if (ac.state === 'suspended' && !document.hidden) ac.resume(); return; }
   try {
-    ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume();
-    [0, 4, 7, 12].forEach((s, i) => { const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + i * .12; o.frequency.value = 392 * 2 ** ((s + n) / 12); g.gain.setValueAtTime(.12, t); g.gain.exponentialRampToValueAtTime(.001, t + .7); o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + .7); });
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    master = ac.createGain(); master.gain.value = muted ? 0 : 1; master.connect(ac.destination);
+    musicBus = ac.createGain(); musicBus.gain.value = .75; musicBus.connect(master);
+    const o = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain(); o.type = 'sawtooth'; o.frequency.value = 45; f.type = 'lowpass'; f.frequency.value = 260; g.gain.value = 0; o.connect(f); f.connect(g); g.connect(master); o.start(); engine = { o, f, g };
+    setInterval(schedule, 150); schedule();
   } catch {}
 }
-function say(key) { if (!voice[key]) return false; speaking?.pause(); speaking = new Audio(voice[key]); speaking.play().catch(() => {}); return true; }
+addEventListener('pointerdown', startSound); addEventListener('keydown', startSound);
+document.addEventListener('visibilitychange', () => { if (!ac) return; document.hidden ? ac.suspend() : ac.resume(); });
+const live = () => ac && ac.state === 'running';
+const sfx = {
+  tap: () => live() && tone(660, ac.currentTime, .09, .12, 'triangle', master, 990),
+  foot: () => live() && noise(ac.currentTime, .07, .22, 700),
+  door: () => live() && (tone(120, ac.currentTime, .16, .3, 'square', master, 60), noise(ac.currentTime, .1, .2, 1800)),
+  horn: () => live() && [311, 392].forEach(f => tone(f, ac.currentTime, .45, .14, 'square')),
+  crash: hard => live() && (noise(ac.currentTime, .45, .7 * hard, 900), noise(ac.currentTime, .25, .5 * hard, 3200), tone(90, ac.currentTime, .4, .6 * hard, 'sine', master, 35)),
+  bleat: () => live() && [0, .09, .18].forEach((d, i) => tone(520 - i * 20, ac.currentTime + d, .1, .05, 'sawtooth')),
+  bird: () => live() && [0, .11, .24].forEach(d => tone(2200 + Math.random() * 900, ac.currentTime + d, .08, .035, 'sine', master, 3200))
+};
+// Called every frame: the engine follows the car, and now and then the village makes its own noises.
+let quietFor = 2;
+function soundscape(dt, dark, speed, goatNear) {
+  if (!live()) return;
+  engine.g.gain.setTargetAtTime(driving ? .11 + Math.abs(speed) / 6000 : 0, ac.currentTime, .1);
+  engine.o.frequency.setTargetAtTime(42 + Math.abs(speed) * .13, ac.currentTime, .08); engine.f.frequency.setTargetAtTime(220 + Math.abs(speed) * .9, ac.currentTime, .1);
+  musicBus.gain.setTargetAtTime(speaking && !speaking.paused ? .18 : .75, ac.currentTime, .3);
+  if ((quietFor -= dt) > 0) return;
+  quietFor = 3 + Math.random() * 5;
+  if (goatNear) sfx.bleat(); else if (dark) [0, .07, .14, .21].forEach(d => tone(4200, ac.currentTime + d, .03, .02)); else sfx.bird();
+}
+function mute() {
+  muted = !muted; try { localStorage.setItem('muted', muted ? '1' : '0'); } catch {}
+  startSound(); if (master) master.gain.value = muted ? 0 : 1; if (muted) speaking?.pause(); label();
+}
+const label = () => { const b = $('#snd'); b.textContent = muted ? 'Sound off' : 'Sound on'; b.setAttribute('aria-pressed', !muted); };
+function chime(n = 0) { startSound(); if (!live()) return; [0, 4, 7, 12].forEach((s, i) => tone(392 * 2 ** ((s + n) / 12), ac.currentTime + i * .12, .7, .12)); }
+function say(key) { if (!voice[key] || muted) return false; speaking?.pause(); speaking = new Audio(voice[key]); speaking.play().catch(() => {}); return true; }
 
 /* ---------- the 3D town ---------- */
 const cv = $('#world'), over = $('#labels'), o2 = over.getContext('2d'), gl = cv.getContext('webgl', { antialias: true });
@@ -82,9 +143,9 @@ const STAR = made(128, x => { x.shadowBlur = 18; x.shadowColor = x.fillStyle = '
 const BOARD = made(256, x => { x.fillStyle = '#fff'; x.fillRect(0, 0, 256, 256); x.fillStyle = '#2a1e4d'; x.font = '700 70px sans-serif'; x.textAlign = 'center'; x.fillText('2027', 128, 150); });
 
 // Four corners in the order: top left, top right, bottom right, bottom left.
-function quad(source, a, b, c, d, color = [1, 1, 1, 1], u = 1, v = 1) {
+function quad(source, a, b, c, d, color = [1, 1, 1, 1], u = 1, v = 1, u0 = 0, v0 = 0) {
   gl.bindTexture(gl.TEXTURE_2D, tex(source)); gl.uniform4fv(U.c, color);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([...a, 0, 0, ...b, u, 0, ...c, u, v, ...a, 0, 0, ...c, u, v, ...d, 0, v]), gl.DYNAMIC_DRAW);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([...a, u0, v0, ...b, u, v0, ...c, u, v, ...a, u0, v0, ...c, u, v, ...d, u0, v]), gl.DYNAMIC_DRAW);
   gl.drawArrays(gl.TRIANGLES, 0, 6);
 }
 const floor = (source, x0, z0, x1, z1, y, u = 1, v = 1, color) => quad(source, [x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], color, u, v);
@@ -107,11 +168,17 @@ function card(img, x, z, h, rx = 1, rz = 0, y = 0) {
   const w = h * (img.naturalWidth || img.width) / (img.naturalHeight || img.height) / 2;
   quad(img, [x - rx * w, y + h, z - rz * w], [x + rx * w, y + h, z + rz * w], [x + rx * w, y, z + rz * w], [x - rx * w, y, z - rz * w]); return true;
 }
+function walker(img, x, z, h, rx, rz, phase) {
+  if (!ready(img)) return;
+  const w = h * img.naturalWidth / img.naturalHeight / 2, moving = phase !== null, bob = moving ? Math.abs(Math.sin(phase)) * 3 : 0, hip = h * .45;
+  const part = (l, r, top, bottom, u0, u1, v0, v1) => { const P = (k, y) => [x + rx * w * k, y, z + rz * w * k]; quad(img, P(l, top), P(r, top), P(r, bottom), P(l, bottom), [1, 1, 1, 1], u1, v1, u0, v0); };
+  part(-1, 1, h + bob, hip + bob, 0, 1, 0, .55);
+  part(-1, 0, hip + bob, moving ? Math.max(0, Math.sin(phase)) * h * .09 : 0, 0, .5, .55, 1);
+  part(0, 1, hip + bob, moving ? Math.max(0, -Math.sin(phase)) * h * .09 : 0, .5, 1, .55, 1);
+}
 const WALLS = { learn: '#e7dcc4', family: '#d9cdb4', work: '#9a6b47', mosque: '#e9e6dc', duka: '#7d5a3f', hospital: '#e4e4e0', market: '#8a6a4a' };
-// A building that would stand between the camera and you is not drawn, so you can always see yourself.
-const inTheWay = l => { if (film) return false; const who = driving ? car : hero; return [.25, .45, .65, .85, 1.05].some(k => inside(l, who.x + (eye[0] - who.x) * k, who.y + (eye[2] - who.y) * k, 80)); };
 function building(name, l, h, grow = 1) {
-  const img = choose(name), wide = ready(img) ? h * grow * img.naturalWidth / img.naturalHeight : 200;
+  const img = choose(name); let wide; [wide, h] = dims(name, h); wide *= grow;
   shade(l.x, l.y - l.dir * 40, wide * .62, 130);
   if (name !== 'kind') { block(l.x, 0, l.y - l.dir * 85, wide * .78, h * .46 * grow, 150, WALLS[name] || '#cbb89a'); block(l.x, h * .46 * grow, l.y - l.dir * 85, wide * .84, 16, 168, '#8d9298'); card(img, l.x, l.y, h * grow, l.dir); }
   else { card(img, l.x, l.y, h * 1.25 * grow); card(img, l.x, l.y, h * 1.25 * grow, 0, 1); }
@@ -148,12 +215,13 @@ function draw(now) {
   const t = now / 1000, dark = night(), fwd = [Math.sin(yaw), -Math.cos(yaw)], right = [Math.cos(yaw), Math.sin(yaw)];
   let wantEye, wantLook;
   if (film) { const a = film.at, d = a.dir || 1; wantEye = [a.x + 90, 210, a.y + d * 520]; wantLook = [a.x, a.sky ? 520 : 100, a.y]; }
-  else { const who = driving ? car : hero; const back = driving ? 470 : 310; wantEye = [who.x - fwd[0] * back, driving ? 240 : 195, who.y - fwd[1] * back]; wantLook = [who.x + fwd[0] * 160, 80, who.y + fwd[1] * 160]; }
+  else { const who = driving ? car : hero; const full = driving ? 470 : 310; let back = full; while (back > 120 && [.4, .6, .8, 1].some(k => hitsWall(who.x - fwd[0] * back * k, who.y - fwd[1] * back * k, 25))) back -= 15; wantEye = [who.x - fwd[0] * back, (driving ? 240 : 195) + (full - back) * .55, who.y - fwd[1] * back]; wantLook = [who.x + fwd[0] * 160, 80, who.y + fwd[1] * 160]; }
   // In the film the camera cuts to each place, then glides closer.
   if (film && film.shown !== film.at) { film.shown = film.at; eye.splice(0, 3, wantEye[0] + 200, wantEye[1] + 90, wantEye[2] + (film.at.dir || 1) * 130); look.splice(0, 3, ...wantLook); }
   const ease = film ? .04 : .16; for (let i = 0; i < 3; i++) { eye[i] += (wantEye[i] - eye[i]) * ease; look[i] += (wantLook[i] - look[i]) * ease; }
   const FAR = 4200, horizon = dark ? [.12, .13, .27] : [.79, .86, .92];
-  VP = camera(eye, look, W / H, FAR * 1.6);
+  const jolt = shake * 16, at = [eye[0] + (Math.random() - .5) * jolt, eye[1] + (Math.random() - .5) * jolt, eye[2] + (Math.random() - .5) * jolt];
+  VP = camera(at, look, W / H, FAR * 1.6);
   gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.uniformMatrix4fv(U.m, false, VP); gl.uniform3fv(U.fog, horizon); gl.uniform1f(U.far, FAR); gl.uniform1f(U.dim, dark ? .55 : 1); gl.uniform1f(U.cut, .5);
   const line = project(eye[0] + (look[0] - eye[0]) * 100, eye[1], eye[2] + (look[2] - eye[2]) * 100), hz = line ? Math.round(line[1] / H * 100) : 40;
@@ -173,24 +241,25 @@ function draw(now) {
   gl.depthMask(true);
 
   const seen = (x, z, far = 2800) => Math.hypot(x - eye[0], z - eye[2]) < far;
-  for (const l of LANDMARKS) if (seen(l.x, l.y) && !inTheWay(l)) building(l.name, l, l.h);
+  for (const l of LANDMARKS) if (seen(l.x, l.y)) building(l.name, l, l.h);
   const all = built();
-  for (const b of all) if (seen(b.x, b.y) && !inTheWay(b)) {
+  for (const b of all) if (seen(b.x, b.y)) {
     building(b.m.kind, b, 210, born === b.m.id ? .1 + .9 * Math.min(1, (t - bornAt) / 1.5) : 1);
     if (b.m.has_photo) memoryPhoto(b.m.id, b.x + 150, b.y + b.dir * 40, b.dir);
   }
-  for (let i = 0; i < 130; i++) { const x = rnd(i + 50) * SIZE, z = rnd(i + 70) * SIZE; if (ROADS.every(r => Math.abs(x - r) > 210 && Math.abs(z - r) > 430) && seen(x, z, 2200)) { const h = 170 + rnd(i) * 120; card(choose('kind'), x, z, h); card(choose('kind'), x, z, h, 0, 1); } }
+  for (const tr of TREES) if (seen(tr.x, tr.y, 2200)) { card(choose('kind'), tr.x, tr.y, tr.h); card(choose('kind'), tr.x, tr.y, tr.h, 0, 1); }
   // street lamps
   for (const r of ROADS) for (let s = 450; s < SIZE; s += 450) if (seen(s, r, 1800) && ROADS.every(q => Math.abs(s - q) > 200)) { block(s, 0, r - HALF - 40, 10, 230, 10, '#55595f'); block(s, 226, r - HALF - 20, 14, 10, 52, dark ? '#fff1b0' : '#d8dde2'); }
   // well and entrance board
   block(MID + 250, 0, MID + 250, 80, 40, 80, '#8d8076'); floor(WHITE, MID + 225, MID + 225, MID + 275, MID + 275, 41, 1, 1, rgb('#2b5d8a'));
-  block(MID - 220, 0, MID + 200, 10, 80, 10, '#5a3722'); card(keeperPhoto && ready(keeperPhoto) ? keeperPhoto : BOARD, MID - 220, MID + 201, 90, 1, 0, 80);
+  if (keeperPhoto && ready(keeperPhoto)) { block(MID - 150, 0, MID + 200, 10, 80, 10, '#5a3722'); card(keeperPhoto, MID - 150, MID + 201, 90, 1, 0, 80); }
   // villagers and animals
-  const person = (img, x, z, h, bob) => { if (!seen(x, z, 2000) || Math.hypot(x - eye[0], z - eye[2]) < 170) return; shade(x, z, 28); card(img, x, z, h, right[0], right[1], bob); };
-  ['woman', 'man2', 'man', 'woman', 'man2', 'man', 'woman', 'man2'].forEach((who, i) => { const r = ROADS[1 + i % 3], x = 700 + ((i * 631 + t * (i % 2 ? 34 : -28)) % 4200 + 4200) % 4200; person(stock[who], x, r + (i % 2 ? 1 : -1) * (HALF + 34), 112, Math.abs(Math.sin(t * 6 + i)) * 3); });
-  for (let i = 0; i < 7; i++) { const a = t * .05 + i * 2, x = MID + (i - 3) * 340 + Math.sin(a) * 130, z = MID + 450 + Math.cos(a) * 90; person(choose(i % 2 ? 'goat' : 'camel'), x, z, i % 2 ? 62 : 90, 0); }
+  const person = (img, x, z, h, phase) => { if (!seen(x, z, 2000) || Math.hypot(x - eye[0], z - eye[2]) < 170) return; shade(x, z, 28); walker(img, x, z, h, right[0], right[1], phase); };
+  movers = [];
+  ['woman', 'man2', 'man', 'woman', 'man2', 'man', 'woman', 'man2'].forEach((who, i) => { const r = ROADS[1 + i % 3], x = 700 + ((i * 631 + t * (i % 2 ? 34 : -28)) % 4200 + 4200) % 4200, z = r + (i % 2 ? 1 : -1) * (HALF + 34); movers.push({ x, y: z, r: 20 }); person(stock[who], x, z, 118, t * 4.5 + i); });
+  for (let i = 0; i < 7; i++) { const a = t * .05 + i * 2, x = MID + (i - 3) * 340 + Math.sin(a) * 130, z = MID + 450 + Math.cos(a) * 90, goat = i % 2 === 1; movers.push({ x, y: z, r: goat ? 26 : 45, goat }); if (seen(x, z, 2000) && Math.hypot(x - eye[0], z - eye[2]) > 170) { shade(x, z, goat ? 28 : 45); card(choose(goat ? 'goat' : 'camel'), x, z, goat ? 62 : 90, right[0], right[1]); } }
   if (driving || Math.hypot(car.x - eye[0], car.y - eye[2]) > 230) carModel();
-  if (!film && !driving) person(choose('walker'), hero.x, hero.y, 118, Math.abs(Math.sin(hero.step)) * 5);
+  if (!film && !driving) person(choose('walker'), hero.x, hero.y, 124, walking ? hero.step : null);
   // dreams and the moon in the sky
   gl.uniform1f(U.dim, 1); gl.uniform1f(U.far, 1e9); gl.uniform1f(U.cut, .05); gl.depthMask(false);
   const sky = (az, el, s, colour) => { const x = eye[0] + Math.sin(az) * 3000, z = eye[2] - Math.cos(az) * 3000, rx = Math.cos(az) * s, rz = Math.sin(az) * s; quad(STAR, [x - rx, el + s, z - rz], [x + rx, el + s, z + rz], [x + rx, el - s, z + rz], [x - rx, el - s, z - rz], colour); };
@@ -209,29 +278,80 @@ function memoryPhoto(id, x, z, dir) {
   if (!ready(photos[id])) return;
   block(x, 0, z - dir * 6, 8, 40, 8, '#5a3722'); block(x, 34, z - dir * 4, 104, 104, 4, '#ffffff'); quad(photos[id], [x - 47 * dir, 133, z], [x + 47 * dir, 133, z], [x + 47 * dir, 39, z], [x - 47 * dir, 39, z]);
 }
-const inside = (l, x, z, pad = 0) => Math.abs(x - l.x) < 150 + pad && (z - l.y) * l.dir < 15 + pad && (z - l.y) * l.dir > -175 - pad;
-const solid = (x, z) => [...LANDMARKS, ...built()].some(l => l.m?.kind !== 'kind' && inside(l, x, z));
-let last = 0;
+// What you cannot pass through: walls, trees, lamps, the well, people and animals.
+const dims = (name, h) => { const i = choose(name), a = ready(i) ? i.naturalWidth / i.naturalHeight : 1.5; return h * a > 330 ? [330, 330 / a] : [h * a, h]; };
+const TREES = Array.from({ length: 130 }, (_, i) => ({ x: rnd(i + 50) * SIZE, y: rnd(i + 70) * SIZE, h: 170 + rnd(i) * 120 })).filter(t => ROADS.every(r => Math.abs(t.x - r) > 210 && Math.abs(t.y - r) > 430));
+let movers = [], walls = [], posts = [];
+function solids() {
+  walls = []; posts = [{ x: MID + 250, y: MID + 250, r: 55 }, { x: MID - 150, y: MID + 200, r: 12 }];
+  const add = (name, l, h) => { const [w] = dims(name, h); walls.push([l.x - w / 2, l.x + w / 2, l.y + (l.dir > 0 ? -170 : -8), l.y + (l.dir > 0 ? 8 : 170)]); };
+  for (const l of LANDMARKS) add(l.name, l, l.h);
+  for (const b of built()) if (b.m.kind === 'kind') posts.push({ x: b.x, y: b.y, r: 24 }); else add(b.m.kind, b, 210);
+  for (const t of TREES) posts.push({ x: t.x, y: t.y, r: 20 });
+  for (const r of ROADS) for (let s = 450; s < SIZE; s += 450) if (ROADS.every(q => Math.abs(s - q) > 200)) posts.push({ x: s, y: r - HALF - 40, r: 10 });
+}
+const hitsWall = (x, z, r) => walls.some(([a, b, c, d]) => x > a - r && x < b + r && z > c - r && z < d + r);
+const hits = (x, z, r) => x < 40 || z < 40 || x > SIZE - 40 || z > SIZE - 40 || hitsWall(x, z, r) || posts.some(p => Math.hypot(x - p.x, z - p.y) < r + p.r) || movers.some(p => Math.hypot(x - p.x, z - p.y) < r + p.r);
+// The car is long, so its front, middle and back are all checked.
+const carHits = (x, z, a) => [-66, 0, 66].some(k => hits(x + Math.sin(a) * k, z - Math.cos(a) * k, 50));
+
+let last = 0, speed = 0, shake = 0, stride = 0, walking = false;
 function frame(now) {
-  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  const dt = Math.min(.05, (now - last) / 1000) || 0; last = now; walking = false;
   if (user && !film && $('#sheet').hidden) {
+    solids();
     let turn = stick.x, go = -stick.y;
-    const who = driving ? car : hero;
-    if (!turn && !go && goal) { const dx = goal.x - who.x, dz = goal.y - who.y, d = Math.hypot(dx, dz); if (d < 20) goal = null; else { let a = Math.atan2(dx, -dz) - yaw; a = Math.atan2(Math.sin(a), Math.cos(a)); turn = Math.max(-1, Math.min(1, a * 2)); go = Math.abs(a) < 1 ? 1 : 0; } }
-    yaw += turn * dt * (driving ? 1.7 : 2.2) * (go < -.3 ? -1 : 1);
-    if (go) {
-      const v = go * (driving ? 650 : 240) * dt, nx = who.x + Math.sin(yaw) * v, nz = who.y - Math.cos(yaw) * v;
-      if (!solid(nx, who.y)) who.x = Math.max(40, Math.min(SIZE - 40, nx));
-      if (!solid(who.x, nz)) who.y = Math.max(40, Math.min(SIZE - 40, nz));
-      hero.step += dt * 12;
+    if (driving) {
+      // Like a real car: it gathers speed, rolls, brakes, and only turns while moving.
+      goal = null;
+      if (go > .2) speed += (speed < 0 ? 900 : 380) * go * dt;
+      else if (go < -.2) speed += (speed > 0 ? 950 : 240) * go * dt;
+      else speed -= Math.sign(speed) * Math.min(Math.abs(speed), 210 * dt);
+      speed = Math.max(-200, Math.min(700, speed));
+      const a = car.a + turn * dt * 2.1 * Math.max(-1, Math.min(1, speed / 200)) / (1 + Math.abs(speed) / 800);
+      const stuck = carHits(car.x, car.y, car.a), nx = car.x + Math.sin(a) * speed * dt, nz = car.y - Math.cos(a) * speed * dt;
+      if (stuck || !carHits(nx, nz, a)) { car.x = Math.max(40, Math.min(SIZE - 40, nx)); car.y = Math.max(40, Math.min(SIZE - 40, nz)); car.a = a; }
+      else if (Math.abs(speed) > 25) { const hard = Math.min(1, Math.abs(speed) / 450); if (hard > .2) { sfx.crash(hard); shake = hard; navigator.vibrate?.(120 * hard); } speed *= -.22; }
+      else speed = 0;
+      let off = car.a - yaw; off = Math.atan2(Math.sin(off), Math.cos(off)); yaw += off * Math.min(1, dt * 6);
+      hero.x = car.x; hero.y = car.y;
+    } else {
+      speed = 0;
+      if (!turn && !go && goal) { const dx = goal.x - hero.x, dz = goal.y - hero.y, d = Math.hypot(dx, dz); if (d < 20) goal = null; else { let a = Math.atan2(dx, -dz) - yaw; a = Math.atan2(Math.sin(a), Math.cos(a)); turn = Math.max(-1, Math.min(1, a * 2)); go = Math.abs(a) < 1 ? 1 : 0; } }
+      yaw += turn * dt * 2.2 * (go < -.3 ? -1 : 1);
+      if (go) {
+        const v = go * 240 * dt, nx = hero.x + Math.sin(yaw) * v, nz = hero.y - Math.cos(yaw) * v, stuck = hits(hero.x, hero.y, 18);
+        const mx = stuck || !hits(nx, hero.y, 18), mz = stuck || !hits(hero.x, nz, 18);
+        if (mx) hero.x = nx; if (mz) hero.y = nz;
+        if (mx || mz) { walking = true; hero.step += dt * 9 * Math.abs(go); if (Math.floor(hero.step / Math.PI) !== stride) { stride = Math.floor(hero.step / Math.PI); sfx.foot(); } } else goal = null;
+      }
     }
-    if (driving) { car.a = yaw; hero.x = car.x; hero.y = car.y; }
-    const n = built().find(b => Math.hypot(b.x - hero.x, b.y + b.dir * 90 - hero.y) < 220) || null;
+    const n = built().find(b => Math.hypot(b.x - hero.x, b.y + b.dir * 90 - hero.y) < 240) || null;
     if (n?.m.id !== near?.m.id) { near = n; const b = $('#open'); if (b) { b.hidden = !n; if (n) b.textContent = 'Open: ' + n.m.title.slice(0, 22); } }
   }
+  shake = Math.max(0, shake - dt * 2.5);
+  soundscape(dt, night(), speed, movers.some(p => p.goat && Math.hypot(p.x - hero.x, p.y - hero.y) < 260));
   // Nothing is drawn behind an open screen, which saves battery.
   if ($('#sheet').hidden) draw(now);
   requestAnimationFrame(frame);
+}
+// Start the car on the nearest road, facing along it; leave it on a side that is clear.
+function toggleCar() {
+  solids(); goal = null; speed = 0; sfx.door();
+  if (!driving) {
+    if (Math.hypot(car.x - hero.x, car.y - hero.y) > 350 || carHits(car.x, car.y, car.a)) {
+      const road = ROADS.reduce((a, b) => Math.abs(b - hero.y) < Math.abs(a - hero.y) ? b : a), dir = Math.sin(yaw) < 0 ? -1 : 1, people = movers; movers = [];
+      car.a = dir * Math.PI / 2; car.y = road + dir * 55; car.x = hero.x;
+      for (let i = 0; i < 60 && carHits(car.x, car.y, car.a); i++) car.x = hero.x + (i % 2 ? 1 : -1) * i * 25;
+      movers = people;
+    }
+    driving = true; yaw = car.a; hero.x = car.x; hero.y = car.y;
+  } else {
+    driving = false;
+    const side = [-1, 1].find(s => !hits(car.x + Math.cos(car.a) * 100 * s, car.y + Math.sin(car.a) * 100 * s, 18)) || -1;
+    hero.x = car.x + Math.cos(car.a) * 100 * side; hero.y = car.y + Math.sin(car.a) * 100 * side;
+  }
+  home();
 }
 function drivePad() { stick = { x: (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0), y: (keys.ArrowDown ? 1 : 0) - (keys.ArrowUp ? 1 : 0) }; }
 const keys = {};
@@ -264,7 +384,7 @@ function home() {
   }
   const days = Math.ceil((Date.parse('2028-01-01T00:00:00+03:00') - Date.now()) / 864e5), until = Math.ceil((Date.parse('2027-01-01T00:00:00+03:00') - Date.now()) / 864e5);
   $('#ui').innerHTML = `<div class="top"><div><h1>${esc(user.name.split(' ')[0])}'s village</h1><p>${until > 0 ? `2027 begins in ${until} day${until === 1 ? "" : "s"}` : `${Math.max(0, days)} days left of 2027`} · ${memories.length} memories</p></div><button class="quiet" data-a="menu">Menu</button></div>
-  <div class="bottom"><div id="joy" aria-label="Walk"><div id="knob"></div></div><div class="side"><button class="quiet" data-a="drive">${driving ? "Get out" : "Drive the car"}</button><button id="open" class="quiet" data-a="near" hidden></button><button class="big" data-a="add">+ Save a moment</button></div></div>`;
+  <div class="bottom"><div id="joy" aria-label="Walk"><div id="knob"></div></div><div class="side"><button class="quiet" data-a="drive">${driving ? "Get out" : "Drive the car"}</button>${driving ? '<button class="quiet" data-a="horn">Horn</button>' : ""}<button id="open" class="quiet" data-a="near" hidden></button><button class="big" data-a="add">+ Save a moment</button></div></div>`;
   near = null;
   const joy = $('#joy'), knob = $('#knob'); let id = null;
   const move = e => { const r = joy.getBoundingClientRect(); let x = (e.clientX - r.left - 59) / 42, y = (e.clientY - r.top - 59) / 42, m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; } stick = { x, y }; goal = null; knob.style.transform = `translate(${x * 32}px,${y * 32}px)`; };
@@ -325,12 +445,9 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 const A = {
   close,
-  drive: () => {
-    driving = !driving; goal = null;
-    if (driving) { if (Math.hypot(car.x - hero.x, car.y - hero.y) > 350) { car.x = hero.x; car.y = hero.y; car.a = yaw; } yaw = car.a; }
-    else { hero.x = car.x - Math.cos(yaw) * 95; hero.y = car.y - Math.sin(yaw) * 95; }
-    home();
-  },
+  drive: () => toggleCar(),
+  horn: () => sfx.horn(),
+  mute: () => mute(),
   install: async () => { installer?.prompt(); installer = null; home(); },
   join: () => form('Start your village', 'register', field('Your name', 'name', 'required minlength="2" autocomplete="name"') + field('Email', 'email', 'type="email" required autocomplete="email"') + field('Password (at least 8 characters)', 'password', 'type="password" required minlength="8" autocomplete="new-password"') +
     `<label style="font-weight:400"><input type="checkbox" name="consent" required>I agree. My memories are private, except dreams I choose to share as stars. The keeper of this village can see my name, email, how many memories I have and when I visit. I will not post anything harmful.</label>`, 'Start my village'),
@@ -383,7 +500,7 @@ const A = {
       if (m.kind !== 'dream') { const b = built().find(b => b.m.id === m.id); run.at = b; } else run.at = { x: MID, y: MID, sky: true };
       cap(`${m.day}: ${m.title}`); chime(i++ % 5);
       let ms = 3200;
-      if (m.has_voice) { try { const { memory } = await api('/memories/' + m.id); speaking?.pause(); speaking = new Audio(memory.voice); await speaking.play(); await new Promise(r => { speaking.onended = speaking.onpause = r; setTimeout(r, 30000); }); ms = 800; } catch {} }
+      if (m.has_voice) { try { const { memory } = await api('/memories/' + m.id); if (muted) throw 0; speaking?.pause(); speaking = new Audio(memory.voice); await speaking.play(); await new Promise(r => { speaking.onended = speaking.onpause = r; setTimeout(r, 30000); }); ms = 800; } catch {} }
       await wait(ms);
     }
     if (film !== run) return;
@@ -399,13 +516,14 @@ const F = {
     const file = el.querySelector('[name=photo]').files[0];
     const { id } = await api('/memories', 'POST', { kind: d.kind, title: d.title, body: d.body, day: d.day, star: d.star === 'on', photo: file ? await shrink(file) : null, voice: clip });
     await load(); await loadStars(); close(); home(); born = id; bornAt = performance.now() / 1000;
-    const b = built().find(b => b.m.id === id); if (b) { driving = false; hero.x = b.x; hero.y = b.y + b.dir * 320; yaw = b.dir > 0 ? 0 : Math.PI; goal = null; home(); }
+    const b = built().find(b => b.m.id === id); if (b) { driving = false; speed = 0; hero.x = b.x; hero.y = b.y + b.dir * 320; yaw = b.dir > 0 ? 0 : Math.PI; goal = null; home(); }
     say(d.kind) || chime(); toast(d.kind === 'dream' ? 'A new star is shining.' : 'Your village has grown.');
   },
   bye: async d => { await api('/delete-account', 'POST', d); user = null; memories = []; close(); home(); toast('Your account is deleted.'); },
   claim: async d => { await api('/claim', 'POST', d); user.admin = true; close(); A.keeper(); }
 };
-document.addEventListener('click', async e => { const b = e.target.closest('[data-a]'); if (!b) return; try { await A[b.dataset.a](b.dataset, b); } catch (x) { toast(x.message); } });
+label();
+document.addEventListener('click', async e => { const b = e.target.closest('[data-a]'); if (!b) return; startSound(); if (!['horn', 'drive'].includes(b.dataset.a)) sfx.tap(); try { await A[b.dataset.a](b.dataset, b); } catch (x) { toast(x.message); } });
 document.addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target, btn = f.querySelector('button:not([type])'), err = f.querySelector('.err'); btn.disabled = true; err.textContent = '';
   try { await F[f.dataset.f](Object.fromEntries(new FormData(f)), f); } catch (x) { err.textContent = x.message; } finally { btn.disabled = false; }

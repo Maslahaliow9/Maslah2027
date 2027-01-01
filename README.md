@@ -11,6 +11,8 @@ Save the real moments of your 2027 and watch a desert village grow from them.
 | A big dream | a star |
 
 - A 3D town with tarmac roads. Walk or drive with the round pad or arrow keys, drag to look around, or tap the ground.
+- Music and sounds are made in the browser: footsteps, engine, horn, crashes, birds and goats.
+- Cars and people stop at walls, trees, lamps, people and animals.
 - Add a photo or a voice note to any moment.
 - Day and night follow the time in Kenya.
 - "Play the film of my year" tours your memories in date order.

@@ -1,0 +1,498 @@
+'use strict';
+// The 3D city: streets, buildings, people, vehicles and the camera. Units are metres; "y" in game logic is the map's north-south axis.
+const cv = document.querySelector('#world'), over = document.querySelector('#labels'), o2 = over.getContext('2d');
+const MID = 0, ROADS = [-120, -60, 0, 60, 120], HALF = 5, EDGE = 190;
+let W = 0, H = 0, born = null, bornAt = 0, near = null, goal = null, stick = { x: 0, y: 0 }, driving = false, vehicle = 'car', yaw = 0, speed = 0, shake = 0, walking = false;
+let camYaw = 0, camPitch = .28, camDist = 7, view = 0, pedal = 0, steer = 0, wheelControls = true;
+const VIEWS = ['Behind', 'Driver seat', 'From above'];
+const hero = { x: 3.5, y: 14, step: 0, face: 0 };
+const rnd = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+const hour = () => Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Africa/Nairobi' }).format(new Date()));
+const night = () => { const h = hour(); return h >= 19 || h < 6; };
+
+const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(1.5, devicePixelRatio || 1));
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(60, 2, .1, 600);
+const dark0 = night(), SKY = dark0 ? 0x34407a : 0x9fd0f5;
+scene.background = new THREE.Color(SKY); scene.fog = new THREE.Fog(SKY, 70, 260);
+scene.add(new THREE.HemisphereLight(dark0 ? 0xaebcff : 0xdfeeff, 0x8a6a48, dark0 ? 1.55 : 1.5));
+const sun = new THREE.DirectionalLight(dark0 ? 0xffc9a0 : 0xfff0d8, dark0 ? 1.1 : 2.2);
+sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -35, right: 35, top: 35, bottom: -35, far: 140 }); sun.shadow.bias = -.002;
+scene.add(sun, sun.target);
+function size() {
+  W = innerWidth; H = innerHeight; renderer.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix();
+  const d = Math.min(1.75, devicePixelRatio || 1); over.width = W * d; over.height = H * d; o2.setTransform(d, 0, 0, d, 0, 0);
+}
+addEventListener('resize', size); size();
+
+/* ---------- materials and painted textures ---------- */
+const mats = new Map();
+const mat = (colour, extra) => { const key = colour + JSON.stringify(extra || ''); if (!mats.has(key)) mats.set(key, new THREE.MeshLambertMaterial({ color: colour, ...extra })); return mats.get(key); };
+function painted(w, h, paint, repeatX = 1, repeatY = 1) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; paint(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeatX, repeatY); t.anisotropy = 4; return t;
+}
+const grain = (x, w, h, base, n, a) => { x.fillStyle = base; x.fillRect(0, 0, w, h); for (let i = 0; i < n; i++) { x.fillStyle = i % 2 ? `rgba(255,255,255,${a * rnd(i)})` : `rgba(0,0,0,${a * rnd(i + 3)})`; x.fillRect(rnd(i + 1) * w, rnd(i + 2) * h, 2, 2); } };
+const textured = map => new THREE.MeshLambertMaterial({ map });
+const SAND = textured(painted(256, 256, (x, w, h) => grain(x, w, h, '#c49566', 7000, .25), 90, 90));
+const TAR = textured(painted(128, 256, (x, w, h) => { grain(x, w, h, '#3d3e43', 1600, .11); x.fillStyle = '#eee'; x.fillRect(5, 0, 3, h); x.fillRect(w - 8, 0, 3, h); x.fillStyle = '#f3c32c'; x.fillRect(w / 2 - 2, 20, 4, h * .5); }));
+const PLAIN = textured(painted(128, 128, (x, w, h) => grain(x, w, h, '#3d3e43', 900, .11)));
+const PAVE = textured(painted(128, 128, (x, w, h) => { grain(x, w, h, '#b1aca2', 900, .2); x.strokeStyle = '#8f8a80'; x.lineWidth = 2; for (let i = 0; i <= 128; i += 32) { x.strokeRect(i, 0, 32, 128); x.strokeRect(0, i, 128, 32); } }));
+const walls = new Map();
+// A wall painted with framed windows, a door and a darker base.
+function facade(colour, cols, floors, door, trim = '#3d5a78') {
+  const key = [colour, cols, floors, door, trim].join();
+  if (!walls.has(key)) { walls.set(key, textured(painted(256, 128 * floors, (x, w, h) => {
+    grain(x, w, h, colour, 900 * floors, .12); x.fillStyle = 'rgba(70,40,20,.35)'; x.fillRect(0, h - 22, w, 22);
+    for (let f = 0; f < floors; f++) for (let c = 0; c < cols; c++) {
+      const cw = w / cols, isDoor = door && f === floors - 1 && c === Math.floor(cols / 2), ww = cw * .5, wx = c * cw + cw * .25, wy = f * 128 + 34;
+      if (isDoor) { x.fillStyle = trim; x.fillRect(wx, h - 92, ww, 92); x.fillStyle = 'rgba(0,0,0,.3)'; x.fillRect(wx + ww / 2 - 1, h - 92, 2, 92); x.fillStyle = '#e8c35a'; x.fillRect(wx + ww * .36, h - 48, 4, 8); continue; }
+      x.fillStyle = '#efe9dc'; x.fillRect(wx - 4, wy - 4, ww + 8, 54); x.fillStyle = '#27435c'; x.fillRect(wx, wy, ww, 46); x.fillStyle = 'rgba(255,255,255,.22)'; x.fillRect(wx + 3, wy + 3, ww / 3, 40); x.fillStyle = trim; x.fillRect(wx + ww / 2 - 2, wy, 4, 46); x.fillRect(wx, wy + 21, ww, 4);
+    }
+  })));
+    if (dark0) { const m = walls.get(key); m.emissive.set(0xffffff); m.emissiveMap = painted(256, 128 * floors, (x, w, h) => { x.fillStyle = '#000'; x.fillRect(0, 0, w, h); x.fillStyle = '#b98b3a'; for (let f = 0; f < floors; f++) for (let c = 0; c < cols; c++) if (rnd(f * 7 + c + cols) > .35 && !(door && f === floors - 1 && c === Math.floor(cols / 2))) x.fillRect(c * w / cols + w / cols * .25, f * 128 + 34, w / cols * .5, 46); }); } }
+  return walls.get(key);
+}
+const IRON = c => textured(painted(128, 128, (x, w, h) => { x.fillStyle = c; x.fillRect(0, 0, w, h); for (let i = 0; i < w; i += 8) { x.fillStyle = 'rgba(0,0,0,.22)'; x.fillRect(i, 0, 3, h); x.fillStyle = 'rgba(255,255,255,.18)'; x.fillRect(i + 4, 0, 2, h); } for (let i = 0; i < 60; i++) { x.fillStyle = 'rgba(140,70,30,.25)'; x.fillRect(rnd(i) * w, rnd(i + 9) * h, 3, 9); } }, 3, 1));
+const ROOFS = [IRON('#b9bfc6'), IRON('#a4493c'), IRON('#5f7d93'), IRON('#8b9096')];
+function signBoard(text, bg, fg) {
+  return new THREE.MeshBasicMaterial({ map: painted(512, 96, (x, w, h) => { x.fillStyle = bg; x.fillRect(0, 0, w, h); x.fillStyle = fg; x.textAlign = 'center'; x.textBaseline = 'middle'; let s = 60; do x.font = `700 ${s--}px sans-serif`; while (x.measureText(text).width > w - 30); x.fillText(text, w / 2, h / 2 + 3); }) });
+}
+
+/* ---------- collisions ---------- */
+let boxes = [], posts = [];
+const hitsWall = (x, z, r) => boxes.some(b => x > b.x0 - r && x < b.x1 + r && z > b.z0 - r && z < b.z1 + r);
+const hits = (x, z, r) => Math.abs(x) > EDGE || Math.abs(z) > EDGE || hitsWall(x, z, r) || posts.some(p => (x - p.x) ** 2 + (z - p.y) ** 2 < (r + p.r) ** 2);
+
+/* ---------- building the city ---------- */
+// Still things are collected by material and then joined, so the phone draws them quickly.
+let bag = null;
+const geoBox = new THREE.BoxGeometry(1, 1, 1), tmp = new THREE.Object3D();
+function put(geo, material, x, y, z, sx = 1, sy = 1, sz = 1, ry = 0, rx = 0, rz = 0) {
+  tmp.position.set(x, y, z); tmp.scale.set(sx, sy, sz); tmp.rotation.set(rx, ry, rz); tmp.updateMatrix();
+  const g = (geo.index ? geo.toNonIndexed() : geo.clone()).applyMatrix4(tmp.matrix); g.clearGroups();
+  if (!bag.has(material)) bag.set(material, []); bag.get(material).push(g);
+}
+const slab = (material, x, y, z, w, h, d, ry = 0) => put(geoBox, material, x, y, z, w, h, d, ry);
+function join(group) {
+  for (const [material, list] of bag) { const mesh = new THREE.Mesh(mergeGeometries(list), material); mesh.castShadow = !(material === SAND || material === TAR || material === PAVE || material === PLAIN); mesh.receiveShadow = true; group.add(mesh); list.forEach(g => g.dispose()); }
+}
+const flat = (() => { const g = new THREE.PlaneGeometry(1, 1); g.rotateX(-Math.PI / 2); return g; })();
+const cyl = new THREE.CylinderGeometry(1, 1, 1, 12), cone = new THREE.ConeGeometry(1, 1, 16), dome = new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), ball = new THREE.IcosahedronGeometry(1, 1);
+const gable = (() => { const s = new THREE.Shape(); s.moveTo(-.5, 0); s.lineTo(.5, 0); s.lineTo(0, 1); const g = new THREE.ExtrudeGeometry(s, { depth: 1, bevelEnabled: false }); g.translate(0, 0, -.5); return g; })();
+function wallBlock(x, z, ry, w, h, d, front, side, lift = 0) {
+  const c = Math.cos(ry), s = Math.sin(ry), plane = new THREE.PlaneGeometry(1, 1);
+  const at = (dx, dz) => [x + dx * c + dz * s, z - dx * s + dz * c];
+  for (const [dx, dz, turn, len, m] of [[0, d / 2, 0, w, front], [0, -d / 2, Math.PI, w, side], [w / 2, 0, Math.PI / 2, d, side], [-w / 2, 0, -Math.PI / 2, d, side]]) { const [px, pz] = at(dx, dz); put(plane, m, px, lift + h / 2, pz, len, h, 1, ry + turn); }
+}
+function acacia(x, z, s = 1) {
+  put(cyl, mat(0x6b4a2f), x, 1.6 * s, z, .2 * s, 3.2 * s, .2 * s);
+  for (const [dx, dz] of [[-1, .3], [1, -.2], [0, -.8], [.2, .9]]) put(cyl, mat(0x6b4a2f), x + dx * .5 * s, 3.5 * s, z + dz * .5 * s, .09 * s, 1.6 * s, .09 * s, 0, dz * .7, -dx * .7);
+  for (const [dx, dy, dz, r] of [[-1.5, 4.1, .4, 1.8], [1.5, 4.3, -.3, 2], [0, 4.7, -1.1, 1.7], [.3, 4.5, 1.3, 1.5]]) put(ball, mat(0x4d7a34, { flatShading: true }), x + dx * s, dy * s, z + dz * s, r * s, r * .34 * s, r * s, dx);
+  posts.push({ x, y: z, r: .35 * s });
+}
+// Each kind of building is designed facing south (+z) and then turned to face its street.
+function building(kind, x, z, ry, seed) {
+  const c = Math.cos(ry), s = Math.sin(ry), at = (dx, dz) => [x + dx * c + dz * s, z - dx * s + dz * c];
+  const S = (material, dx, y, dz, w, h, d) => { const [px, pz] = at(dx, dz); slab(material, px, y, pz, w, h, d, ry); };
+  const P = (geo, material, dx, y, dz, sx, sy, sz, turn = 0, rx = 0) => { const [px, pz] = at(dx, dz); put(geo, material, px, y, pz, sx, sy, sz, ry + turn, rx); };
+  const solid = (w, d, dx = 0, dz = 0) => { const [px, pz] = at(dx, dz), side = Math.abs(s) > .5, a = (side ? d : w) / 2, b = (side ? w : d) / 2; boxes.push({ x0: px - a, x1: px + a, z0: pz - b, z1: pz + b }); };
+  const sign = (text, bg, fg, y, dz, w = 6, dx = 0) => P(new THREE.PlaneGeometry(1, 1), signBoard(text, bg, fg), dx, y, dz, w, w * .1875, 1);
+  const paints = ['#e8d9b8', '#d9a577', '#cfd8d2', '#e6c9a0', '#b9cbe0', '#e0b0a0', '#f0ead8'], paint = paints[seed % paints.length];
+  if (kind === 'family') {
+    wallBlock(...at(0, -1), ry, 8, 3.2, 6, facade(paint, 3, 1, true, '#7a3f2a'), facade(paint, 2, 1, false));
+    P(gable, ROOFS[seed % 4], 0, 3.2, -1, 8.8, 1.8, 6.8); solid(8, 6, 0, -1);
+    for (const dx of [-4.6, 4.6]) S(mat(0xb08a63), dx, .55, 3.4, 3.4, 1.1, .25);
+  } else if (kind === 'work') {
+    wallBlock(...at(0, -1.5), ry, 7, 3, 4.5, facade('#c9a06a', 3, 1, true, '#1f5c8a'), facade('#c9a06a', 2, 1, false)); S(ROOFS[seed % 4], 0, 3.1, -1.2, 7.8, .2, 5.6);
+    P(geoBox, mat(0xd8442f), 0, 2.75, 1.7, 7, .08, 2, 0, .28); sign(seed % 2 ? 'DUKA' : 'MASLAH SHOP', '#14529c', '#ffffff', 3.75, 1.15, 5);
+    for (let i = 0; i < 9; i++) { const dx = -2.9 + i * .72; S(mat(0x8a5a30), dx, .45, 1.6, .6, .9, .8); P(ball, mat([0xe8832a, 0x6fae3c, 0xd93a3a, 0xf0c52e][i % 4]), dx, 1.02, 1.6, .28, .2, .28); }
+    solid(7, 5.4, 0, -.9);
+  } else if (kind === 'learn') {
+    wallBlock(...at(0, -3), ry, 13, 3.4, 5, facade('#efe3c4', 7, 1, false, '#1d4e89'), facade('#efe3c4', 2, 1, false)); P(gable, IRON('#2f6a48'), 0, 3.4, -3, 14, 1.5, 6);
+    for (const dx of [-2.6, 2.6]) S(mat(0xf3ead6), dx, 2, 3.4, .7, 4, .7);
+    S(mat(0xf3ead6), 0, 4.3, 3.4, 6.2, 1.2, .5); sign('SECONDARY SCHOOL', '#ffffff', '#123d8c', 4.3, 3.67, 5.8);
+    for (const dx of [-5, 5]) S(mat(0x2a5fae), dx, .7, 3.4, 3.8, 1.4, .18);
+    P(cyl, mat(0xdddddd), 4.8, 3, .8, .07, 6, .07); S(mat(0x111111), 5.5, 5.75, .8, 1.3, .25, .04); S(mat(0xb22222), 5.5, 5.45, .8, 1.3, .3, .04); S(mat(0x17813c), 5.5, 5.15, .8, 1.3, .25, .04);
+    solid(13, 5, 0, -3); solid(.7, .7, -2.6, 3.4); solid(.7, .7, 2.6, 3.4);
+  } else if (kind === 'mosque') {
+    wallBlock(...at(0, -1.5), ry, 11, 4.6, 9, facade('#f4f1e8', 5, 1, true, '#1f6b4a'), facade('#f4f1e8', 4, 1, false, '#1f6b4a')); S(mat(0xeeeade), 0, 4.8, -1.5, 11.4, .4, 9.4);
+    P(cyl, mat(0xeeeade), 0, 5.5, -1.5, 3, 1.1, 3); P(dome, mat(0x1f8a5f), 0, 6, -1.5, 3, 3.2, 3); P(cyl, mat(0xe8c35a), 0, 9.6, -1.5, .06, 1, .06);
+    for (const dx of [-6.4, 6.4]) { P(cyl, mat(0xf4f1e8), dx, 5.5, 2, .65, 11, .65); P(cyl, mat(0xd9d4c4), dx, 8.6, 2, .95, .3, .95); P(cone, mat(0x1f8a5f), dx, 12, 2, .8, 2, .8); solid(1.4, 1.4, dx, 2); }
+    solid(11, 9, 0, -1.5);
+  } else if (kind === 'hospital') {
+    wallBlock(...at(0, -2), ry, 12, 6.4, 6.5, facade('#f2f4f5', 6, 2, true, '#2b6f9e'), facade('#f2f4f5', 3, 2, false)); S(mat(0xc9d2d8), 0, 6.55, -2, 12.4, .3, 6.9);
+    sign('HOSPITAL', '#ffffff', '#c1121f', 5.9, 1.3, 5); S(mat(0xc1121f), 4.4, 5.9, 1.32, .9, .28, .05); S(mat(0xc1121f), 4.4, 5.9, 1.32, .28, .9, .05);
+    solid(12, 6.5, 0, -2);
+  } else if (kind === 'market') {
+    for (let i = 0; i < 6; i++) { const dx = -4 + (i % 3) * 4, dz = -3 + Math.floor(i / 3) * 4; P(cyl, mat(0x777777), dx, 1.3, dz, .06, 2.6, .06); P(cone, mat([0xd93a3a, 0x1f6fb2, 0xf0b62e, 0x2f8f3e][i % 4], { side: THREE.DoubleSide }), dx, 2.8, dz, 1.7, .7, 1.7); S(mat(0x8a5a30), dx, .5, dz + .5, 2, 1, 1); for (let k = 0; k < 5; k++) P(ball, mat([0xe8832a, 0x6fae3c, 0xd93a3a, 0xf0c52e][(i + k) % 4]), dx - .7 + k * .35, 1.15, dz + .5, .2, .18, .2); solid(2, 1, dx, dz + .5); }
+  } else if (kind === 'shop') {
+    const floors = 2 + seed % 3; wallBlock(...at(0, -1), ry, 9, 3 * floors, 6, facade(paint, 4, floors, true), facade(paint, 3, floors, false)); S(mat(0x8d9298), 0, 3 * floors + .15, -1, 9.3, .3, 6.3);
+    sign(['SAFARI HOTEL', 'TAKABA TRADERS', 'CYBER CAFE', 'TAILOR', 'MILK AND TEA'][seed % 5], ['#0f5132', '#7a1f1f', '#1b3a6b', '#4a2a6b'][seed % 4], '#ffe9a8', 2.9, 2.08, 6); solid(9, 6, 0, -1);
+  }
+}
+const LANDMARKS = [{ name: 'mosque', label: 'Mosque', x: -30, y: -47, ry: Math.PI }, { name: 'market', label: 'Market', x: 30, y: 47, ry: 0 }, { name: 'hospital', label: 'Hospital', x: 47, y: -30, ry: Math.PI / 2 }];
+// Every block has a building plot facing each of its four streets. The middle of town fills first.
+const LOTS = [];
+for (const bx of [-90, -30, 30, 90]) for (const bz of [-90, -30, 30, 90]) LOTS.push({ x: bx, y: bz + 17, ry: 0 }, { x: bx, y: bz - 17, ry: Math.PI }, { x: bx + 17, y: bz, ry: Math.PI / 2 }, { x: bx - 17, y: bz, ry: -Math.PI / 2 });
+LOTS.sort((a, b) => Math.hypot(a.x - 3, a.y - 10) - Math.hypot(b.x - 3, b.y - 10));
+const FREE = LOTS.filter(l => !LANDMARKS.some(m => Math.hypot(m.x - l.x, m.y - l.y) < 8));
+const built = () => memories.filter(m => m.kind !== 'dream').slice(0, FREE.length).map((m, i) => ({ m, ...FREE[i] }));
+const front = l => ({ x: l.x + Math.sin(l.ry) * 8.5, y: l.y + Math.cos(l.ry) * 8.5 });
+
+let city = null, cityKey = null;
+function rebuild() {
+  if (city) { scene.remove(city); city.traverse(o => o.geometry?.dispose()); }
+  city = new THREE.Group(); bag = new Map(); boxes = []; posts = [];
+  put(flat, SAND, 0, -.02, 0, 700, 1, 700);
+  const strip = (x, z, len, turn) => { const g = flat.clone(); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * len / 10); put(g, TAR, x, .02, z, HALF * 2, 1, len, turn); };
+  for (const r of ROADS) { strip(r, 0, EDGE * 2, 0); for (let i = -2; i < 2; i++) strip(i * 60 + 30, r, 50, Math.PI / 2); strip(-155, r, 60, Math.PI / 2); strip(155, r, 60, Math.PI / 2); for (const q of ROADS) put(flat, PLAIN, r, .035, q, HALF * 2, 1, HALF * 2); }
+  for (const bx of [-90, -30, 30, 90]) for (const bz of [-90, -30, 30, 90]) for (const [dx, dz, w, d] of [[0, -23.5, 50, 3], [0, 23.5, 50, 3], [-23.5, 0, 3, 44], [23.5, 0, 3, 44]]) slab(PAVE, bx + dx, .05, bz + dz, w, .1, d);
+  const mine = built(), taken = l => mine.find(b => b.x === l.x && b.y === l.y);
+  FREE.forEach((l, i) => { const b = taken(l); if (b) { if (b.m.kind === 'kind') { acacia(l.x, l.y, 1.5); acacia(l.x + 4, l.y + 2, .8); } else building(b.m.kind, l.x, l.y, l.ry, i); } else if (i % 7 === 5) acacia(l.x, l.y, 1); else building(['family', 'shop', 'family', 'work', 'family', 'shop'][i % 6], l.x, l.y, l.ry, i + 1); });
+  for (const l of LANDMARKS) building(l.name, l.x, l.y, l.ry, 0);
+  for (const bx of [-90, -30, 30, 90]) for (const bz of [-90, -30, 30, 90]) acacia(bx + rnd(bx + bz) * 6 - 3, bz + rnd(bx - bz) * 6 - 3, .9 + rnd(bx * bz) * .5);
+  for (let i = 0; i < 110; i++) { const x = rnd(i + 5) * 370 - 185, z = rnd(i + 60) * 370 - 185; if (Math.max(Math.abs(x), Math.abs(z)) > 132 && ROADS.every(r => Math.abs(x - r) > 10 && Math.abs(z - r) > 10) && Math.hypot(x - 30, z - 158) > 30 && Math.hypot(x + 90, z - 158) > 32 && Math.abs(z + 158) > 16) acacia(x, z, .8 + rnd(i) * .7); }
+  // street lamps
+  const glow = night() ? new THREE.MeshBasicMaterial({ color: 0xfff2b0 }) : mat(0xe8edf2);
+  for (const r of ROADS) for (let x = -150; x <= 150; x += 60) { put(cyl, mat(0x5a5f66), x + 12, 2.6, r - 6, .09, 5.2, .09); slab(mat(0x5a5f66), x + 12, 5.2, r - 5.4, .12, .1, 1.3); slab(glow, x + 12, 5.12, r - 4.8, .35, .1, .5); posts.push({ x: x + 12, y: r - 6, r: .2 }); }
+  // stadium, lake and airstrip outside town
+  put(flat, mat(0x2f8f3e), 30, .04, 158, 44, 1, 28);
+  for (const [dx, dz, w, d] of [[0, -13, 42, .25], [0, 13, 42, .25], [-21, 0, .25, 26], [21, 0, .25, 26], [0, 0, .25, 26]]) put(flat, mat(0xffffff), 30 + dx, .06, 158 + dz, w, 1, d);
+  for (const s of [-1, 1]) { for (const dz of [-3.5, 3.5]) { put(cyl, mat(0xffffff), 30 + s * 21, 1.25, 158 + dz, .1, 2.5, .1); posts.push({ x: 30 + s * 21, y: 158 + dz, r: .15 }); } slab(mat(0xffffff), 30 + s * 21, 2.5, 158, .2, .2, 7.2); }
+  for (let i = 0; i < 4; i++) slab(mat(i % 2 ? 0x1f6fb2 : 0xb8bec6), 30, .4 + i * .7, 174 + i * 1.2, 36, .8, 1.4); boxes.push({ x0: 12, x1: 48, z0: 173, z1: 179 });
+  put(cyl, mat(0xb08a63), -90, .03, 158, 23, .08, 16); put(cyl, mat(0x2f86bd), -90, .06, 158, 21, .1, 14.5); boxes.push({ x0: -108, x1: -72, z0: 148, z1: 168 });
+  put(flat, PLAIN, 30, .045, -158, 130, 1, 13); for (let i = -60; i <= 60; i += 10) put(flat, mat(0xffffff), 30 + i, .06, -158, 4, 1, .4);
+  put(cyl, mat(0xf2f2f2), -15, 1.6, -158, 1, 9, 1, 0, 0, Math.PI / 2); put(cone, mat(0xf2f2f2), -9.4, 1.6, -158, 1, 2.2, 1, 0, 0, -Math.PI / 2); slab(mat(0xd33a2c), -15, 2.2, -158, 2, .15, 13); slab(mat(0xd33a2c), -19, 2.8, -158, 1, 2, .2); boxes.push({ x0: -20, x1: -9, z0: -160, z1: -156 });
+  // hills far away
+  for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2; put(dome, mat(0x9a7a5c), Math.cos(a) * 310, -2, Math.sin(a) * 310, 60, 22 + rnd(i) * 22, 60); }
+  join(city); scene.add(city);
+}
+
+/* ---------- people ---------- */
+const capsule = (r, len) => new THREE.CapsuleGeometry(r, len, 3, 8);
+const G = { torso: capsule(.17, .34), hip: capsule(.15, .08), thigh: capsule(.085, .3), shin: capsule(.065, .32), upper: capsule(.057, .2), fore: capsule(.048, .2), head: new THREE.SphereGeometry(.14, 20, 16), hand: new THREE.SphereGeometry(.052, 8, 6), foot: new THREE.BoxGeometry(.12, .08, .27), neck: new THREE.CylinderGeometry(.055, .06, .1, 8), hair: new THREE.SphereGeometry(.147, 18, 12, 0, Math.PI * 2, 0, Math.PI * .42), scarf: new THREE.SphereGeometry(.165, 18, 14, Math.PI * .82, Math.PI * 1.36), nose: new THREE.ConeGeometry(.024, .06, 6), ear: new THREE.SphereGeometry(.028, 8, 6), drape: new THREE.CylinderGeometry(.17, .31, 1, 14, 1, true) };
+const joints = { shoulder: new THREE.SphereGeometry(.075, 10, 8), elbow: new THREE.SphereGeometry(.052, 8, 6), knee: new THREE.SphereGeometry(.076, 8, 6) };
+const faces = new Map();
+// Eyes, brows, lips and (for some men) a beard, painted on the front of the head.
+function faceMat(skin, beard) {
+  const key = skin + beard; if (!faces.has(key)) faces.set(key, textured(painted(512, 256, (x, w, h) => {
+    grain(x, w, h, skin, 1500, .08); const cx = w * .25;
+    for (const s of [-1, 1]) { x.fillStyle = '#fbf6ef'; x.beginPath(); x.ellipse(cx + s * 27, 118, 13, 8, 0, 0, 7); x.fill(); x.fillStyle = '#2a170c'; x.beginPath(); x.arc(cx + s * 26, 119, 6.5, 0, 7); x.fill(); x.fillStyle = '#fff'; x.fillRect(cx + s * 26, 115, 3, 3); x.strokeStyle = '#1c100a'; x.lineWidth = 5; x.beginPath(); x.moveTo(cx + s * 12, 103); x.quadraticCurveTo(cx + s * 27, 95, cx + s * 44, 104); x.stroke(); }
+    if (beard) { x.fillStyle = '#17100c'; x.beginPath(); x.moveTo(cx - 46, 150); x.quadraticCurveTo(cx, 235, cx + 46, 150); x.quadraticCurveTo(cx, 190, cx - 46, 150); x.fill(); }
+    x.fillStyle = '#6e2f2a'; x.beginPath(); x.ellipse(cx, 165, 19, 6, 0, 0, 7); x.fill(); x.strokeStyle = '#3d1612'; x.lineWidth = 2; x.beginPath(); x.moveTo(cx - 18, 164); x.quadraticCurveTo(cx, 169, cx + 18, 164); x.stroke();
+  })));
+  return faces.get(key);
+}
+const checks = c => textured(painted(128, 128, (x, w, h) => { x.fillStyle = c; x.fillRect(0, 0, w, h); x.fillStyle = 'rgba(255,255,255,.25)'; for (let i = 0; i < w; i += 24) { x.fillRect(i, 0, 6, h); x.fillRect(0, i, w, 6); } x.fillStyle = 'rgba(0,0,0,.25)'; for (let i = 12; i < w; i += 24) { x.fillRect(i, 0, 3, h); x.fillRect(0, i, w, 3); } }, 3, 2));
+const SKINS = ['#8a5636', '#6f4128', '#9c6843', '#5c3520'];
+function human(o) {
+  const skin = SKINS[o.skin % 4], flesh = mat(new THREE.Color(skin).getHex()), top = mat(o.top), legs = mat(o.legs), root = new THREE.Group(), body = new THREE.Group();
+  const part = (parent, geo, material, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, material); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m; };
+  const joint = (parent, x, y) => { const j = new THREE.Group(); j.position.set(x, y, 0); parent.add(j); return j; };
+  root.add(body);
+  const pelvis = joint(body, 0, .93); part(pelvis, G.hip, legs, 0, 0, 0).rotation.z = Math.PI / 2;
+  const chest = joint(pelvis, 0, 0); part(chest, G.torso, top, 0, .34, 0).scale.set(o.woman ? .92 : 1.06, 1, .72);
+  part(chest, G.neck, flesh, 0, .66, 0);
+  const head = joint(chest, 0, .82); part(head, G.head, faceMat(skin, o.beard), 0, 0, 0).scale.set(.94, 1.1, .96);
+  part(head, G.nose, flesh, 0, -.005, .14).rotation.x = Math.PI / 2;
+  for (const s of [-1, 1]) part(head, G.ear, flesh, s * .132, 0, 0);
+  if (o.scarf !== undefined) { part(head, G.scarf, mat(o.scarf, { side: THREE.DoubleSide }), 0, .005, -.004).scale.set(.98, 1.12, 1); part(chest, G.drape, mat(o.scarf, { side: THREE.DoubleSide }), 0, .52, -.01).scale.set(1.02, .4, .76); }
+  else { part(head, G.hair, mat(o.hat ?? 0x15100d), 0, .018, -.008).scale.set(.97, 1.12, 1); }
+  const limbs = s => {
+    const hip = joint(pelvis, s * .11, -.02); part(hip, G.thigh, legs, 0, -.2, 0); const knee = joint(hip, 0, -.42); part(knee, joints.knee, o.bare ? flesh : legs); part(knee, G.shin, o.bare ? flesh : legs, 0, -.21, 0); part(knee, G.foot, mat(0x2a1a12), 0, -.44, .06);
+    const shoulder = joint(chest, s * (o.woman ? .19 : .21), .53); shoulder.rotation.z = s * .09; part(shoulder, joints.shoulder, top, -s * .015, -.01, 0); part(shoulder, G.upper, top, 0, -.14, 0); const elbow = joint(shoulder, 0, -.3); part(elbow, joints.elbow, o.sleeves ? top : flesh); part(elbow, G.fore, o.sleeves ? top : flesh, 0, -.13, 0); part(elbow, G.hand, flesh, 0, -.29, 0);
+    return { hip, knee, shoulder, elbow };
+  };
+  const L = limbs(-1), R = limbs(1);
+  if (o.robe !== undefined) { const m = part(pelvis, G.drape, o.pattern ? checks(o.pattern) : mat(o.robe, { side: THREE.DoubleSide }), 0, -.4, 0); m.scale.set(.98, .9, .78); }
+  root.scale.setScalar(o.height || 1); scene.add(root);
+  return { root, body, pelvis, chest, head, L, R, phase: rnd(o.skin * 7) * 6 };
+}
+// Poses a figure: walking or running legs and arms, punches, kicks, raised hands, sitting.
+function pose(h, { amount = 0, phase = 0, punch = 0, kick = 0, hands = 0, sit = 0, fallen = 0 }) {
+  const a = Math.min(1.4, amount);
+  for (const [limb, k] of [[h.L, 0], [h.R, Math.PI]]) {
+    const s = Math.sin(phase + k), c = Math.cos(phase + k);
+    limb.hip.rotation.x = -s * .55 * a - sit * 1.25;
+    limb.knee.rotation.x = Math.max(0, c) * .95 * a + sit * 1.4;
+    limb.shoulder.rotation.x = s * .5 * a - sit * .9 - hands * 2.9;
+    limb.elbow.rotation.x = -(.15 + Math.max(0, -s) * .5 * a + (a > 1 ? .9 : 0) + sit * .4);
+  }
+  if (punch) { h.R.shoulder.rotation.x = -1.55 * punch; h.R.elbow.rotation.x = -(1 - punch) * 1.6; h.L.elbow.rotation.x = -1.9; h.L.shoulder.rotation.x = -.5; }
+  if (kick) { h.R.hip.rotation.x = -1.6 * kick; h.R.knee.rotation.x = (1 - kick) * 1.2; h.L.elbow.rotation.x = -1.2; }
+  h.chest.rotation.x = a > 1 ? .22 : 0; h.chest.rotation.y = punch * .4;
+  h.body.rotation.x = -fallen * Math.PI / 2; h.body.position.y = fallen * .18 + Math.abs(Math.sin(phase)) * .035 * a - sit * .06;
+}
+const place = (h, x, z, face) => { h.root.position.x = x; h.root.position.z = z; h.root.rotation.y = face; };
+const me = human({ skin: 0, top: 0xf2f3f5, legs: 0x2c3e55, sleeves: true, height: 1.02 });
+const LOOKS = [
+  { skin: 1, top: 0x2d6cb5, legs: 0x20242c }, { skin: 0, woman: true, top: 0x1c1c24, legs: 0x1c1c24, robe: 0x1c1c24, scarf: 0x1c1c24, sleeves: true },
+  { skin: 2, top: 0xf6f6f2, legs: 0xf6f6f2, robe: 0xf6f6f2, hat: 0xffffff, sleeves: true, beard: true }, { skin: 3, woman: true, top: 0x8c2f6b, legs: 0x8c2f6b, robe: 0x8c2f6b, scarf: 0xd99a2b, sleeves: true },
+  { skin: 0, top: 0xcfd8e8, legs: 0x334455, robe: 0x2a6b52, pattern: '#2a6b52', bare: true }, { skin: 1, top: 0x2f8f57, legs: 0x6b6256, height: 1.06 },
+  { skin: 2, woman: true, top: 0x1f7a8c, legs: 0x1f7a8c, robe: 0x1f7a8c, scarf: 0x0f3d4c, sleeves: true, height: .95 }, { skin: 3, top: 0xd0562f, legs: 0x2a2a2a, beard: true, height: .98 }
+];
+// Townspeople walk the pavements around their block.
+const folk = Array.from({ length: 22 }, (_, i) => {
+  const bx = [-30, 30][i % 2], bz = [-30, 30, -90, 90][Math.floor(i / 2) % 4], dir = i % 3 ? 1 : -1, s = 23.2 - (i % 2) * .9;
+  const path = [[bx - s, bz - s], [bx + s, bz - s], [bx + s, bz + s], [bx - s, bz + s]];
+  const leg = i % 4, t = rnd(i), a = path[leg], b = path[(leg + dir + 4) % 4];
+  return { h: human(LOOKS[i % LOOKS.length]), path, dir, next: (leg + dir + 4) % 4, x: a[0] + (b[0] - a[0]) * t, y: a[1] + (b[1] - a[1]) * t, speed: 1 + rnd(i + 3) * .7, face: 0, scared: 0, fx: 0, fy: 0, phase: i };
+});
+function walkFolk(dt) {
+  for (const p of folk) {
+    p.h.root.visible = Math.hypot(p.x - cam.position.x, p.y - cam.position.z) < 75;
+    let tx, ty, v;
+    if (p.scared > 0) { p.scared -= dt; const d = Math.hypot(p.x - p.fx, p.y - p.fy) || 1; tx = p.x + (p.x - p.fx) / d; ty = p.y + (p.y - p.fy) / d; v = 4.2; }
+    else { [tx, ty] = p.path[p.next]; v = p.speed; if (Math.hypot(tx - p.x, ty - p.y) < .4) p.next = (p.next + p.dir + 4) % 4; }
+    const dx = tx - p.x, dy = ty - p.y, d = Math.hypot(dx, dy) || 1, nx = p.x + dx / d * v * dt, ny = p.y + dy / d * v * dt;
+    // people stop for you rather than walk through you
+    const blocked = (!driving && Math.hypot(nx - hero.x, ny - hero.y) < .7 && p.scared <= 0) || hitsWall(nx, ny, .25);
+    if (!blocked) { p.x = nx; p.y = ny; p.phase += dt * v * 3.6; p.face = Math.atan2(dx, dy); }
+    place(p.h, p.x, p.y, p.face); if (p.h.root.visible) pose(p.h, { amount: blocked ? 0 : p.scared > 0 ? 1.4 : .85, phase: p.phase, hands: p.scared > 0 ? 1 : 0 });
+  }
+}
+// Danger nearby: people scream and run from it.
+let screamT = 0;
+function frighten(x, y, radius) {
+  let any = false;
+  for (const p of folk) if (p.scared <= 0 && Math.hypot(p.x - x, p.y - y) < radius) { p.scared = 3.5; p.fx = x; p.fy = y; any = true; }
+  if (any && screamT <= 0) { screamT = 1.6; sfx.scream(); }
+}
+
+/* ---------- goats ---------- */
+const goats = Array.from({ length: 7 }, (_, i) => {
+  const g = new THREE.Group(), white = mat(i % 2 ? 0xe9e2d6 : 0x8a6a4a), add = (geo, m, x, y, z, sx, sy, sz) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.scale.set(sx, sy, sz); o.castShadow = true; g.add(o); return o; };
+  add(ball, white, 0, .55, 0, .24, .25, .42); add(ball, white, 0, .85, .45, .14, .14, .2); for (const s of [-1, 1]) { add(cone, mat(0x3a2a1c), s * .07, 1.02, .4, .03, .16, .03); add(ball, mat(0x111111), s * .1, .89, .58, .022, .022, .022); }
+  const legs = [[-.13, .22], [.13, .22], [-.13, -.22], [.13, -.22]].map(([x, z]) => add(cyl, white, x, .22, z, .035, .44, .035)); scene.add(g);
+  return { g, legs, x: -50 + i * 16 + rnd(i) * 5, y: 10 + rnd(i + 2) * 20, a: rnd(i) * 6, t: 0 };
+});
+function walkGoats(dt) {
+  for (const p of goats) {
+    if ((p.t -= dt) <= 0) { p.t = 2 + Math.random() * 5; p.a = Math.random() * 6.3; p.rest = Math.random() < .35; }
+    const nx = p.x + Math.sin(p.a) * dt * .7, ny = p.y + Math.cos(p.a) * dt * .7;
+    if (!p.rest) { if (hits(nx, ny, .4)) p.a += 2.5; else { p.x = nx; p.y = ny; } }
+    p.g.position.set(p.x, 0, p.y); p.g.rotation.y = p.a; p.legs.forEach((l, i) => l.rotation.x = p.rest ? 0 : Math.sin(performance.now() / 110 + (i === 0 || i === 3 ? 0 : Math.PI)) * .4);
+  }
+}
+
+/* ---------- vehicles ---------- */
+const mesh = (geo, material, parent, x, y, z, sx = 1, sy = 1, sz = 1) => { const m = new THREE.Mesh(geo, material); m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.castShadow = true; parent.add(m); return m; };
+const tyre = (() => { const g = new THREE.CylinderGeometry(.34, .34, .26, 20); g.rotateZ(Math.PI / 2); return g; })(), rim = (() => { const g = new THREE.CylinderGeometry(.2, .2, .28, 8); g.rotateZ(Math.PI / 2); return g; })();
+const sideShape = pts => { const s = new THREE.Shape(); pts.forEach(([z, y], i) => i ? s.lineTo(z, y) : s.moveTo(z, y)); return s; };
+const hull = (pts, width) => { const g = new THREE.ExtrudeGeometry(sideShape(pts), { depth: width, bevelEnabled: true, bevelThickness: .06, bevelSize: .06, bevelSegments: 2 }); g.translate(0, 0, -width / 2); g.rotateY(-Math.PI / 2); return g; };
+const LOWER = hull([[-2.1, .35], [-2.15, .85], [-1.5, .95], [.7, .93], [2.05, .74], [2.15, .36], [1.75, .3], [1.1, .3], [-1.1, .3], [-1.75, .3]], 1.66);
+const CABIN = hull([[-1.4, .94], [-.95, 1.48], [.25, 1.48], [.9, .94]], 1.5), TOP = hull([[-1, 1.47], [-.9, 1.54], [.2, 1.54], [.34, 1.47]], 1.52);
+const glass = new THREE.MeshPhongMaterial({ color: 0x223445, shininess: 90, specular: 0x99bbdd, transparent: true, opacity: .72 });
+function makeCar(colour, inside = false) {
+  const g = new THREE.Group(), outer = new THREE.Group(), paint = new THREE.MeshPhongMaterial({ color: colour, shininess: 70, specular: 0x555555 }); g.add(outer);
+  const body = mesh(LOWER, paint, g, 0, 0, 0); mesh(CABIN, glass, outer, 0, 0, 0); mesh(TOP, paint, outer, 0, 0, 0);
+  for (const x of [-.76, .76]) mesh(geoBox, paint, outer, x, 1.2, -.32, .07, .55, .1);
+  const wheels = [[-.84, 1.35], [.84, 1.35], [-.84, -1.35], [.84, -1.35]].map(([x, z]) => { const turn = new THREE.Group(); turn.position.set(x, .34, z); const spin = new THREE.Group(); mesh(tyre, mat(0x151518), spin, 0, 0, 0); mesh(rim, mat(0xc9ced6), spin, 0, 0, 0); turn.add(spin); g.add(turn); return { turn, spin, front: z > 0 }; });
+  for (const x of [-.55, .55]) { mesh(geoBox, new THREE.MeshBasicMaterial({ color: 0xfff6cf }), g, x, .66, 2.19, .34, .14, .04); mesh(geoBox, new THREE.MeshBasicMaterial({ color: 0xd8232a }), g, x, .74, -2.19, .34, .14, .04); }
+  mesh(geoBox, mat(0xf4f4f4), g, 0, .55, -2.21, .5, .14, .02);
+  const car = { g, outer, body, wheels };
+  if (inside) {
+    const seat = new THREE.Group(); g.add(seat); car.seat = seat;
+    mesh(geoBox, mat(0x22252b), seat, 0, .99, .72, 1.6, .14, .34); mesh(geoBox, mat(0x0f1114), seat, -.36, 1.08, .64, .4, .1, .1);
+    mesh(geoBox, paint, seat, 0, .88, 1.5, 1.7, .1, 1.35); mesh(geoBox, mat(0x101114), seat, 0, .34, -.1, 1.7, .08, 2.2); mesh(geoBox, mat(0x181a1e), seat, 0, .65, .92, 1.7, .6, .06);
+    for (const x of [-.84, .84]) { mesh(geoBox, paint, seat, x, .66, -.1, .1, .56, 2.1); mesh(geoBox, mat(0x2b2e33), seat, x * .93, .86, -.1, .06, .16, 1.9); }
+    mesh(geoBox, mat(0x2b2e33), seat, .36, .6, -.55, .55, .12, .55); mesh(geoBox, mat(0x2b2e33), seat, .36, .95, -.85, .55, .75, .14);
+    for (const x of [-.76, .76]) { const pillar = mesh(geoBox, mat(0x17191d), seat, x, 1.3, .55, .07, .75, .08); pillar.rotation.x = -.6; }
+    mesh(geoBox, mat(0x17191d), seat, 0, 1.68, .3, 1.6, .06, .1); mesh(geoBox, mat(0x111114), seat, 0, 1.57, .34, .24, .07, .03);
+    const column = new THREE.Group(); column.position.set(-.36, .93, .42); column.rotation.x = -.35; seat.add(column);
+    car.wheel = new THREE.Group(); column.add(car.wheel); mesh(new THREE.TorusGeometry(.2, .028, 10, 28), mat(0x101012), car.wheel, 0, 0, 0); mesh(geoBox, mat(0x2b2e33), car.wheel, 0, 0, 0, .38, .035, .03); mesh(geoBox, mat(0x2b2e33), car.wheel, 0, -.09, 0, .035, .18, .03); mesh(new THREE.CircleGeometry(.055, 16), mat(0xc9ced6, { side: THREE.DoubleSide }), car.wheel, 0, 0, -.02);
+    for (const x of [-.17, .17]) { mesh(new THREE.SphereGeometry(.045, 8, 6), mat(0x8a5636), car.wheel, x, .09, -.02); const arm = mesh(capsule(.038, .22), mat(0xf2f3f5), car.wheel, x * 1.25, -.04, -.14); arm.rotation.set(.9, 0, x * 2); }
+    car.pedals = [[-.5, 0x9aa0a8], [-.24, 0x9aa0a8]].map(([x, c]) => mesh(geoBox, mat(c), seat, x, .62, .72, .13, .2, .05));
+    const dial = document.createElement('canvas'); dial.width = 256; dial.height = 96; car.dial = dial.getContext('2d'); car.dialTex = new THREE.CanvasTexture(dial);
+    const screen = mesh(new THREE.PlaneGeometry(.26, .098), new THREE.MeshBasicMaterial({ map: car.dialTex }), seat, -.36, 1.085, .585); screen.rotation.y = Math.PI;
+    seat.visible = false;
+  }
+  scene.add(g); return car;
+}
+const myCar = makeCar(0xc4202c, true), car = { x: -2.4, y: 9, a: 0 };
+const traffic = [0x1f6fb2, 0xf0b62e, 0xe9ecef, 0x2f8f3e, 0x5a3d8c].map((c, i) => ({ m: makeCar(c), road: ROADS[i], dir: i % 2 ? 1 : -1, along: -100 + i * 47, upright: i % 2 === 0, v: 7 + i }));
+function driveTraffic(dt) {
+  for (const t of traffic) {
+    const lane = t.road + (t.upright ? -t.dir : t.dir) * 2.5, next = t.along + t.dir * t.v * dt;
+    const where = a => t.upright ? { x: lane, y: a } : { x: a, y: lane };
+    const ahead = where(next + t.dir * 4), near2 = [hero, driving ? car : null].some(o => o && Math.hypot(o.x - ahead.x, o.y - ahead.y) < 3.2) || folk.some(p => Math.hypot(p.x - ahead.x, p.y - ahead.y) < 2);
+    if (!near2) t.along = next; if (t.along > 180) t.along = -180; if (t.along < -180) t.along = 180;
+    const p = where(t.along); Object.assign(t, p); t.m.g.position.set(p.x, 0, p.y); t.m.g.rotation.y = t.upright ? (t.dir > 0 ? 0 : Math.PI) : t.dir * Math.PI / 2;
+    for (const w of t.m.wheels) if (!near2) w.spin.rotation.x += t.v * dt / .34;
+  }
+}
+function makeBike() {
+  const g = new THREE.Group(), frame = mat(0x1f6fb2), wheels = [-.62, .62].map(z => { const w = new THREE.Group(); w.position.set(0, .36, z); const ring = mesh(new THREE.TorusGeometry(.33, .035, 8, 28), mat(0x17181b), w, 0, 0, 0); ring.rotation.y = Math.PI / 2; for (let i = 0; i < 4; i++) { const spoke = mesh(geoBox, mat(0xc9ced6), w, 0, 0, 0, .012, .64, .012); spoke.rotation.x = i * Math.PI / 4; } g.add(w); return w; });
+  const bar = (a, b) => { const va = new THREE.Vector3(0, ...a), vb = new THREE.Vector3(0, ...b), m = mesh(cyl, frame, g, 0, 0, 0, .025, va.distanceTo(vb), .025); m.position.copy(va).add(vb).multiplyScalar(.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), vb.clone().sub(va).normalize()); };
+  bar([.36, -.62], [.38, -.05]); bar([.36, -.62], [.82, -.2]); bar([.38, -.05], [.88, -.24]); bar([.38, -.05], [.86, .42]); bar([.82, -.2], [.86, .42]); bar([.36, .62], [1.08, .38]);
+  mesh(geoBox, mat(0x111111), g, 0, .9, -.22, .12, .06, .28); mesh(geoBox, mat(0x222222), g, 0, 1.09, .38, .55, .035, .04);
+  scene.add(g); return { g, wheels };
+}
+const myBike = makeBike(), bike = { x: 4.2, y: 7, a: 0 };
+const ride = () => vehicle === 'car' ? car : bike;
+const who = () => driving ? ride() : hero;
+// A vehicle is long, so its front, middle and back are all checked, including other cars.
+const vehicleHits = (x, y, a, kind) => (kind === 'car' ? [-1.5, 0, 1.5] : [-.55, .55]).some(k => { const px = x + Math.sin(a) * k, py = y - Math.cos(a) * k, r = kind === 'car' ? .92 : .3; return hits(px, py, r) || traffic.some(t => Math.hypot(px - t.x, py - t.y) < r + 1.3) || (kind !== 'car' && Math.hypot(px - car.x, py - car.y) < 1.6) || folk.some(p => Math.hypot(px - p.x, py - p.y) < r + .25) || game.thieves.some(e => !e.down && Math.hypot(px - e.x, py - e.y) < r + .25); });
+
+function toggleCar(kind = 'car') {
+  sfx.door(); goal = null; speed = 0; pedal = 0; steer = 0; stick = { x: 0, y: 0 };
+  if (!driving) {
+    vehicle = kind; const v = ride();
+    if (Math.hypot(v.x - hero.x, v.y - hero.y) > 9) {
+      // bring it to the nearest road
+      const rx = ROADS.reduce((a, b) => Math.abs(b - hero.x) < Math.abs(a - hero.x) ? b : a), ry = ROADS.reduce((a, b) => Math.abs(b - hero.y) < Math.abs(a - hero.y) ? b : a);
+      if (Math.abs(rx - hero.x) < Math.abs(ry - hero.y)) Object.assign(v, { x: rx - 2.5, y: hero.y, a: 0 }); else Object.assign(v, { x: hero.x, y: ry + 2.5, a: Math.PI / 2 });
+      for (let i = 1; i < 30 && vehicleHits(v.x, v.y, v.a, vehicle); i++) { const d = (i % 2 ? 1 : -1) * i * 1.5; if (v.a === 0) v.y = hero.y + d; else v.x = hero.x + d; }
+    }
+    driving = true; yaw = v.a; camYaw = v.a; camDist = kind === 'car' ? 8 : 5.5; hero.x = v.x; hero.y = v.y;
+  } else {
+    const v = ride(); driving = false; view = 0;
+    const off = kind === 'car' || vehicle === 'car' ? 1.9 : .9, side = [-1, 1].find(s => !hits(v.x + Math.cos(v.a) * off * s, v.y + Math.sin(v.a) * off * s, .35)) || -1;
+    hero.x = v.x + Math.cos(v.a) * off * side; hero.y = v.y + Math.sin(v.a) * off * side; hero.face = Math.PI - v.a; camDist = 6.5;
+  }
+  home();
+}
+const nextView = () => { view = (view + 1) % VIEWS.length; if (view === 1 && vehicle !== 'car') view = 2; toast(VIEWS[view] + ' view'); };
+
+/* ---------- each frame ---------- */
+let last = 0, stride = 0;
+function drive(dt) {
+  const v = ride(), isCar = vehicle === 'car', max = isCar ? 24 : 8.5;
+  const gas = wheelControls ? pedal : -stick.y, turn = wheelControls ? steer : stick.x;
+  if (gas > .15) speed += (speed < 0 ? 22 : isCar ? 9 : 4) * gas * dt;
+  else if (gas < -.15) speed += (speed > 0 ? 22 : 5) * gas * dt;
+  else speed -= Math.sign(speed) * Math.min(Math.abs(speed), (isCar ? 4 : 2) * dt);
+  speed = Math.max(-5, Math.min(max, speed));
+  const a = v.a + turn * dt * (isCar ? 1.7 : 2.2) * Math.max(-1, Math.min(1, speed / 5)) / (1 + Math.abs(speed) / 22);
+  const stuck = vehicleHits(v.x, v.y, v.a, vehicle), nx = v.x + Math.sin(a) * speed * dt, ny = v.y - Math.cos(a) * speed * dt;
+  if (stuck || !vehicleHits(nx, ny, a, vehicle)) { v.x = nx; v.y = ny; v.a = a; v.x = Math.max(-EDGE, Math.min(EDGE, v.x)); v.y = Math.max(-EDGE, Math.min(EDGE, v.y)); }
+  else if (Math.abs(speed) > 1) { const hard = Math.min(1, Math.abs(speed) / 14); if (hard > .2) { sfx.crash(hard); shake = hard; navigator.vibrate?.(140 * hard); frighten(v.x, v.y, 9); } speed *= -.2; }
+  else speed = 0;
+  if (isCar && Math.abs(speed) > 11) frighten(v.x + Math.sin(v.a) * 6, v.y - Math.cos(v.a) * 6, 5);
+  yaw = v.a; hero.x = v.x; hero.y = v.y;
+  return turn;
+}
+function walk(dt) {
+  let x = stick.x, y = stick.y, run = Math.hypot(x, y) > .92;
+  if (!x && !y && goal) { const d = Math.hypot(goal.x - hero.x, goal.y - hero.y); if (d < .4) goal = null; else { const dir = Math.atan2(goal.x - hero.x, -(goal.y - hero.y)) - camYaw; x = Math.sin(dir); y = -Math.cos(dir); run = false; } }
+  const m = Math.min(1, Math.hypot(x, y)); if (m < .12) return;
+  // the stick is read from the camera's point of view, so pulling down walks towards you and shows your face
+  yaw = camYaw + Math.atan2(x, -y);
+  const v = (run ? 5.2 : 2.2 * Math.max(.5, m)) * dt, nx = hero.x + Math.sin(yaw) * v, ny = hero.y - Math.cos(yaw) * v;
+  const blocked = (px, py) => hits(px, py, .35) || (Math.hypot(px - car.x, py - car.y) < 1.5) || folk.some(p => p.scared <= 0 && Math.hypot(px - p.x, py - p.y) < .55) || traffic.some(t => Math.hypot(px - t.x, py - t.y) < 1.5);
+  const stuck = blocked(hero.x, hero.y), mx = stuck || !blocked(nx, hero.y), my = stuck || !blocked(hero.x, ny);
+  if (mx) hero.x = nx; if (my) hero.y = ny;
+  hero.face = Math.PI - yaw;
+  if (mx || my) { walking = run ? 1.4 : .9; hero.step += dt * (run ? 11 : 7.5); if (Math.floor(hero.step / Math.PI) !== stride) { stride = Math.floor(hero.step / Math.PI); sfx.foot(); } } else goal = null;
+}
+const setLens = fov => { if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix(); } };
+const look = new THREE.Vector3(), eye = new THREE.Vector3(3.5, 5, 24);
+function aim(dt) {
+  const t = who();
+  setLens(driving && view === 1 && !film ? 74 : 60);
+  if (film) {
+    const a = film.at, f = a.ry === undefined ? { x: Math.sin(performance.now() / 4000) * 30, y: 30 } : { x: a.x + Math.sin(a.ry) * 17 + Math.cos(a.ry) * 5, y: a.y + Math.cos(a.ry) * 17 - Math.sin(a.ry) * 5 };
+    if (film.shown !== a) { film.shown = a; eye.set(f.x + 5, 8, f.y + 5); look.set(a.x, a.sky ? 30 : 3, a.y); }
+    eye.lerp(new THREE.Vector3(f.x, a.sky ? 3 : 4, f.y), Math.min(1, dt * 1.2)); look.lerp(new THREE.Vector3(a.x, a.sky ? 30 : 2.5, a.y), Math.min(1, dt * 2));
+    cam.position.copy(eye); cam.lookAt(look); return;
+  }
+  if (driving && view === 1) {
+    // forward is (fx, fz); the driver sits on the right, as in Kenya
+    const fx = Math.sin(car.a), fz = -Math.cos(car.a), side = .36, back = .32;
+    cam.position.set(car.x - fx * back - fz * side, 1.46, car.y - fz * back + fx * side);
+    look.set(cam.position.x + Math.sin(camYaw) * 10, 1.46 - camPitch * 5 - 1.1, cam.position.z - Math.cos(camYaw) * 10); cam.lookAt(look);
+    return;
+  }
+  const pitch = driving && view === 2 ? 1.25 : camPitch, dist0 = driving && view === 2 ? 30 : camDist, height = driving ? 1.3 : 1.45;
+  let dist = dist0;
+  // move in closer rather than look through a wall
+  while (dist > 1.8 && [.5, .75, 1].some(k => { const d = dist * Math.cos(pitch) * k; return height + Math.sin(pitch) * dist * k < 7 && hitsWall(t.x - Math.sin(camYaw) * d, t.y + Math.cos(camYaw) * d, .3); })) dist -= .4;
+  const flatD = dist * Math.cos(pitch), want = new THREE.Vector3(t.x - Math.sin(camYaw) * flatD, Math.max(.4, height + Math.sin(pitch) * dist), t.y + Math.cos(camYaw) * flatD);
+  eye.lerp(want, Math.min(1, dt * 12)); cam.position.copy(eye);
+  if (shake > 0) cam.position.add(new THREE.Vector3((Math.random() - .5) * shake * .5, (Math.random() - .5) * shake * .5, 0));
+  look.set(t.x, height, t.y); cam.lookAt(look);
+}
+const photoCards = new Map();
+function memoryPhotos() {
+  for (const b of built()) {
+    if (!b.m.has_photo) continue;
+    let card = photoCards.get(b.m.id);
+    if (card === undefined && Math.hypot(b.x - hero.x, b.y - hero.y) < 30) { photoCards.set(b.m.id, null); api('/memories/' + b.m.id).then(r => {
+      const tex = new THREE.TextureLoader().load(r.memory.photo); tex.colorSpace = THREE.SRGBColorSpace;
+      const g = new THREE.Group(), at = front(b); mesh(geoBox, mat(0x5a3722), g, 0, .6, 0, .12, 1.2, .12); mesh(geoBox, mat(0xffffff), g, 0, 1.75, 0, 1.4, 1.4, .06); mesh(new THREE.PlaneGeometry(1.25, 1.25), new THREE.MeshBasicMaterial({ map: tex }), g, 0, 1.75, .04);
+      g.position.set(at.x + Math.cos(b.ry) * 4.5, 0, at.y - Math.sin(b.ry) * 4.5); g.rotation.y = b.ry; scene.add(g); photoCards.set(b.m.id, g);
+    }).catch(() => photoCards.delete(b.m.id)); }
+  }
+  for (const [id, g] of photoCards) if (g && !memories.some(m => m.id === id)) { scene.remove(g); photoCards.delete(id); }
+}
+const project = (x, y, z) => { const v = new THREE.Vector3(x, y, z), d = v.distanceTo(cam.position); v.project(cam); return v.z > 1 ? null : [(v.x + 1) * W / 2, (1 - v.y) * H / 2, d]; };
+let dialShown = -1;
+function update(dt, now) {
+  const key = memories.map(m => m.id).join(); if (key !== cityKey) { cityKey = key; rebuild(); }
+  screamT -= dt; walking = 0;
+  let turn = 0;
+  if (playing && !film) { if (driving) turn = drive(dt); else walk(dt); gameUpdate(dt);
+    const n = !driving && built().find(b => { const f = front(b); return Math.hypot(f.x - hero.x, f.y - hero.y) < 5; }) || null;
+    if (n?.m.id !== near?.m.id) { near = n; const b = document.querySelector('#open'); if (b) { b.hidden = !n; if (n) b.textContent = 'Open: ' + n.m.title.slice(0, 22); } }
+    // while you drive, the camera settles back behind you
+    if (driving && !drag && Math.abs(speed) > 1) { let off = yaw - camYaw; off = Math.atan2(Math.sin(off), Math.cos(off)); camYaw += off * Math.min(1, dt * 3); }
+  }
+  shake = Math.max(0, shake - dt * 2.5);
+  walkFolk(dt); walkGoats(dt); driveTraffic(dt); gameActors(dt);
+  myCar.g.position.set(car.x, 0, car.y); myCar.g.rotation.y = Math.PI - car.a;
+  const inside = driving && vehicle === 'car' && view === 1; myCar.outer.visible = myCar.body.visible = !inside; myCar.seat.visible = inside; document.body.classList.toggle('seat', inside);
+  if (driving && vehicle === 'car') {
+    for (const w of myCar.wheels) { w.spin.rotation.x += speed * dt / .34; if (w.front) w.turn.rotation.y = -turn * .45; }
+    myCar.wheel.rotation.z = turn * 1.3;
+    const g = wheelControls ? pedal : -stick.y; myCar.pedals[1].rotation.x = g < -.15 ? .5 : 0; myCar.pedals[0].rotation.x = g > .15 ? .5 : 0;
+    const kmh = Math.round(Math.abs(speed) * 3.6); if (kmh !== dialShown) { dialShown = kmh; const d = myCar.dial; d.fillStyle = '#05070a'; d.fillRect(0, 0, 256, 96); d.fillStyle = '#6fe0ff'; d.font = '700 56px sans-serif'; d.textAlign = 'center'; d.fillText(kmh + ' km/h', 128, 68); myCar.dialTex.needsUpdate = true; }
+    const dash = document.querySelector('#speed'); if (dash) dash.textContent = kmh + ' km/h';
+  }
+  myBike.g.position.set(bike.x, 0, bike.y); myBike.g.rotation.y = Math.PI - bike.a;
+  const onBike = driving && vehicle === 'bike'; if (onBike) for (const w of myBike.wheels) w.rotation.x += speed * dt / .36;
+  me.root.visible = !(driving && vehicle === 'car');
+  if (onBike) { place(me, bike.x - Math.sin(bike.a) * .22, bike.y + Math.cos(bike.a) * .22, Math.PI - bike.a); hero.step += speed * dt * 2.2; pose(me, { sit: .85, amount: .7, phase: hero.step }); me.root.position.y = .06; }
+  else { place(me, hero.x, hero.y, hero.face); me.root.position.y = 0; const s = game.swing, k = s ? Math.sin((1 - s.t / .25) * Math.PI) : 0; pose(me, { amount: walking, phase: hero.step, punch: s && !s.kick ? k : 0, kick: s?.kick ? k : 0 }); }
+  memoryPhotos();
+  aim(dt);
+  const t = who(); sun.position.set(t.x + 25, 45, t.y + 18); sun.target.position.set(t.x, 0, t.y);
+  soundscape(dt, night(), driving && vehicle === 'car' ? speed * 28 : 0, goats.some(p => Math.hypot(p.x - hero.x, p.y - hero.y) < 7));
+}
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000) || .016; last = now;
+  // Nothing moves or draws behind an open screen, which saves battery.
+  if (document.querySelector('#sheet').hidden) {
+    update(dt, now); renderer.render(scene, cam);
+    o2.clearRect(0, 0, W, H);
+    if (playing && !film) { o2.font = '700 13px Karla,sans-serif'; o2.textAlign = 'center'; o2.lineWidth = 4;
+      for (const b of [...built().map(b => ({ x: b.x, y: b.y, t: b.m.title })), ...LANDMARKS.map(l => ({ x: l.x, y: l.y, t: l.label }))]) { const p = project(b.x, 7.5, b.y); if (p && p[2] < 55) { const label = b.t.length > 24 ? b.t.slice(0, 23) + '…' : b.t; o2.strokeStyle = '#1a1020cc'; o2.strokeText(label, p[0], p[1]); o2.fillStyle = '#fff'; o2.fillText(label, p[0], p[1]); } }
+      for (const p of folk) if (p.scared > 2.4) { const s = project(p.x, 2.2, p.y); if (s && s[2] < 30) { o2.strokeStyle = '#1a1020'; o2.strokeText('Aaah!', s[0], s[1]); o2.fillStyle = '#ffd34d'; o2.fillText('Aaah!', s[0], s[1]); } }
+    }
+    gameHUD();
+  }
+  requestAnimationFrame(frame);
+}
+
+/* ---------- touch, mouse and keys ---------- */
+let drag = null; const touches = new Map(); let pinch = 0;
+cv.addEventListener('pointerdown', e => { if (!playing || film) return; cv.setPointerCapture(e.pointerId); touches.set(e.pointerId, e); if (touches.size === 1) drag = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, moved: false }; else { const [a, b] = [...touches.values()]; pinch = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); } });
+cv.addEventListener('pointermove', e => {
+  if (!touches.has(e.pointerId)) return; touches.set(e.pointerId, e);
+  if (touches.size > 1) { const [a, b] = [...touches.values()], d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); camDist = Math.max(2.5, Math.min(18, camDist * pinch / (d || 1))); pinch = d; if (drag) drag.moved = true; return; }
+  if (!drag) return; if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 8) drag.moved = true;
+  if (drag.moved) { camYaw += (e.clientX - drag.lx) * .007; camPitch = Math.max(-.05, Math.min(1.2, camPitch + (e.clientY - drag.ly) * .005)); goal = null; } drag.lx = e.clientX; drag.ly = e.clientY;
+});
+const release = e => {
+  if (!touches.delete(e.pointerId) || touches.size) return; const d = drag; drag = null; if (!d || d.moved || driving || e.type !== 'pointerup') return;
+  for (const b of built()) { const p = project(b.x, 2.5, b.y); if (p && p[2] < 45 && Math.hypot(p[0] - e.clientX, p[1] - e.clientY) < 500 / p[2] + 30) return openMemory(b.m.id); }
+  const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(e.clientX / W * 2 - 1, 1 - e.clientY / H * 2), cam);
+  const hit = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3()); if (hit && hit.distanceTo(cam.position) < 40) goal = { x: hit.x, y: hit.z };
+};
+cv.addEventListener('pointerup', release); cv.addEventListener('pointercancel', release);
+cv.addEventListener('wheel', e => camDist = Math.max(2.5, Math.min(18, camDist + e.deltaY * .01)), { passive: true });
+const keys = {};
+const keyPad = () => { stick = { x: (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0), y: (keys.ArrowDown ? 1 : 0) - (keys.ArrowUp ? 1 : 0) }; if (driving) { steer = stick.x; pedal = -stick.y; } };
+addEventListener('keydown', e => { if (!document.querySelector('#sheet').hidden || !e.key.startsWith('Arrow')) return; keys[e.key] = 1; keyPad(); });
+addEventListener('keyup', e => { if (!e.key.startsWith('Arrow')) return; delete keys[e.key]; keyPad(); });

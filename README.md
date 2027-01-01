@@ -1,27 +1,28 @@
 # Maslah City
 
-A free 3D game that runs in the browser. Walk or drive around the town, take delivery jobs, race, and stop thieves. Money and level are saved on your device. On a keyboard: arrows move, J punches, K kicks.
+A free 3D game that runs in the browser, played sideways on a phone. Walk, drive or cycle around the town, take delivery jobs, race and stop thieves. The car has a driver's seat view with a steering wheel and pedals. Money and level are saved on your device.
+
+On a keyboard: arrows move, J punches, K kicks. Drag to turn the camera.
+
+The 3D engine is [three.js](https://threejs.org) (MIT licence, in `public/lib`).
 
 ## Your 2027 moments
 
-Save the real moments of your 2027 and watch a desert village grow from them.
+Save the real moments of your 2027 and your city grows new places.
 
-| You save | The village grows |
+| You save | Your city gets |
 |---|---|
 | Something you learned | a school |
 | Time with family | a home |
-| Work you finished | a market stall |
+| Work you finished | a shop |
 | A kind deed | a tree |
 | A big dream | a star |
 
-- A 3D town with tarmac roads. Walk or drive with the round pad or arrow keys, drag to look around, or tap the ground.
-- Music and sounds are made in the browser: footsteps, engine, horn, crashes, birds and goats.
-- Cars and people stop at walls, trees, lamps, people and animals.
+- Townspeople, goats and traffic move around. People scream and run from fights and crashes.
+- Music and sounds are made in the browser.
 - Add a photo or a voice note to any moment.
-- Day and night follow the time in Kenya.
+- Day and evening follow the time in Kenya.
 - "Play the film of my year" tours your memories in date order.
-
-The pictures in `public/pics` are illustrations made to look like northern Kenya, not photographs of real people or places.
 
 ## Privacy
 Memories are private. Only dreams you choose to share show their title and your first name to others. The keeper can see names, emails, visit dates and memory counts, not memory contents. The app never shows private memories to the keeper, but whoever controls the database could technically read it. You can delete your account and everything in it from the menu.

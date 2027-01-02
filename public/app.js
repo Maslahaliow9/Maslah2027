@@ -16,15 +16,14 @@ async function api(path, method = 'GET', body) {
 let toastT; const toast = m => { $('#toast').textContent = m; clearTimeout(toastT); toastT = setTimeout(() => $('#toast').textContent = '', 4000); };
 
 /* ---------- sound: everything is made in the browser, so nothing extra is downloaded ---------- */
-let ac, speaking, master, musicBus, engine, muted = false;
-try { muted = localStorage.getItem('muted') === '1'; } catch {}
+let ac, speaking, master, musicBus, fx, engine, ownSong = null;
 const NOTE = n => 220 * 2 ** (n / 12);
-function tone(freq, at, length, level, type = 'sine', out = master, slide) {
+function tone(freq, at, length, level, type = 'sine', out = fx, slide) {
   const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(freq, at); if (slide) o.frequency.exponentialRampToValueAtTime(slide, at + length);
   g.gain.setValueAtTime(.0001, at); g.gain.exponentialRampToValueAtTime(level, at + .015); g.gain.exponentialRampToValueAtTime(.0001, at + length); o.connect(g); g.connect(out); o.start(at); o.stop(at + length + .05);
 }
 let hiss;
-function noise(at, length, level, freq, out = master) {
+function noise(at, length, level, freq, out = fx) {
   if (!hiss) { hiss = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = hiss.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
   const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = hiss; f.type = 'bandpass'; f.frequency.value = freq; g.gain.setValueAtTime(level, at); g.gain.exponentialRampToValueAtTime(.0001, at + length); s.connect(f); f.connect(g); g.connect(out); s.start(at, Math.random() * .5); s.stop(at + length);
 }
@@ -49,25 +48,25 @@ function startSound() {
   if (ac) { if (ac.state === 'suspended' && !document.hidden) ac.resume(); return; }
   try {
     ac = new (window.AudioContext || window.webkitAudioContext)();
-    master = ac.createGain(); master.gain.value = muted ? 0 : 1; master.connect(ac.destination);
-    musicBus = ac.createGain(); musicBus.gain.value = .75; musicBus.connect(master);
-    const o = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain(); o.type = 'sawtooth'; o.frequency.value = 45; f.type = 'lowpass'; f.frequency.value = 260; g.gain.value = 0; o.connect(f); f.connect(g); g.connect(master); o.start(); engine = { o, f, g };
+    master = ac.createGain(); master.connect(ac.destination);
+    musicBus = ac.createGain(); musicBus.connect(master); fx = ac.createGain(); fx.connect(master); applySound();
+    const o = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain(); o.type = 'sawtooth'; o.frequency.value = 45; f.type = 'lowpass'; f.frequency.value = 260; g.gain.value = 0; o.connect(f); f.connect(g); g.connect(fx); o.start(); engine = { o, f, g };
     setInterval(schedule, 150); schedule();
   } catch {}
 }
 addEventListener('pointerdown', startSound); addEventListener('keydown', startSound);
-document.addEventListener('visibilitychange', () => { if (!ac) return; document.hidden ? ac.suspend() : ac.resume(); });
+document.addEventListener('visibilitychange', () => { if (!ac) return; document.hidden ? ac.suspend() : ac.resume(); applySound(); });
 const live = () => ac && ac.state === 'running';
 const sfx = {
-  tap: () => live() && tone(660, ac.currentTime, .09, .12, 'triangle', master, 990),
+  tap: () => live() && tone(660, ac.currentTime, .09, .12, 'triangle', fx, 990),
   foot: () => live() && noise(ac.currentTime, .07, .22, 700),
-  door: () => live() && (tone(120, ac.currentTime, .16, .3, 'square', master, 60), noise(ac.currentTime, .1, .2, 1800)),
+  door: () => live() && (tone(120, ac.currentTime, .16, .3, 'square', fx, 60), noise(ac.currentTime, .1, .2, 1800)),
   horn: () => live() && [311, 392].forEach(f => tone(f, ac.currentTime, .45, .14, 'square')),
-  crash: hard => live() && (noise(ac.currentTime, .45, .7 * hard, 900), noise(ac.currentTime, .25, .5 * hard, 3200), tone(90, ac.currentTime, .4, .6 * hard, 'sine', master, 35)),
+  crash: hard => live() && (noise(ac.currentTime, .45, .7 * hard, 900), noise(ac.currentTime, .25, .5 * hard, 3200), tone(90, ac.currentTime, .4, .6 * hard, 'sine', fx, 35)),
   bleat: () => live() && [0, .09, .18].forEach((d, i) => tone(520 - i * 20, ac.currentTime + d, .1, .05, 'sawtooth')),
-  grunt: () => live() && tone(150 + Math.random() * 60, ac.currentTime, .16, .22, 'sawtooth', master, 80),
-  scream: () => { if (!live()) return; for (const [delay, pitch] of [[0, 820], [.18, 1050]]) { const t = ac.currentTime + delay, o = ac.createOscillator(), wob = ac.createOscillator(), depth = ac.createGain(), f = ac.createBiquadFilter(), g = ac.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(pitch * .7, t); o.frequency.linearRampToValueAtTime(pitch, t + .12); o.frequency.linearRampToValueAtTime(pitch * .75, t + .6); wob.frequency.value = 7; depth.gain.value = 35; wob.connect(depth); depth.connect(o.frequency); f.type = 'bandpass'; f.frequency.value = 1300; f.Q.value = 1.4; g.gain.setValueAtTime(.001, t); g.gain.exponentialRampToValueAtTime(.16, t + .06); g.gain.exponentialRampToValueAtTime(.001, t + .65); o.connect(f); f.connect(g); g.connect(master); o.start(t); wob.start(t); o.stop(t + .7); wob.stop(t + .7); } },
-  bird: () => live() && [0, .11, .24].forEach(d => tone(2200 + Math.random() * 900, ac.currentTime + d, .08, .035, 'sine', master, 3200))
+  grunt: () => live() && tone(150 + Math.random() * 60, ac.currentTime, .16, .22, 'sawtooth', fx, 80),
+  scream: () => { if (!live()) return; for (const [delay, pitch] of [[0, 820], [.18, 1050]]) { const t = ac.currentTime + delay, o = ac.createOscillator(), wob = ac.createOscillator(), depth = ac.createGain(), f = ac.createBiquadFilter(), g = ac.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(pitch * .7, t); o.frequency.linearRampToValueAtTime(pitch, t + .12); o.frequency.linearRampToValueAtTime(pitch * .75, t + .6); wob.frequency.value = 7; depth.gain.value = 35; wob.connect(depth); depth.connect(o.frequency); f.type = 'bandpass'; f.frequency.value = 1300; f.Q.value = 1.4; g.gain.setValueAtTime(.001, t); g.gain.exponentialRampToValueAtTime(.16, t + .06); g.gain.exponentialRampToValueAtTime(.001, t + .65); o.connect(f); f.connect(g); g.connect(fx); o.start(t); wob.start(t); o.stop(t + .7); wob.stop(t + .7); } },
+  bird: () => live() && [0, .11, .24].forEach(d => tone(2200 + Math.random() * 900, ac.currentTime + d, .08, .035, 'sine', fx, 3200))
 };
 // Called every frame: the engine follows the car, and now and then the city makes its own noises.
 let quietFor = 2;
@@ -75,37 +74,44 @@ function soundscape(dt, dark, speed, goatNear) {
   if (!live()) return;
   engine.g.gain.setTargetAtTime(driving && vehicle === 'car' ? .11 + Math.abs(speed) / 6000 : 0, ac.currentTime, .1);
   engine.o.frequency.setTargetAtTime(42 + Math.abs(speed) * .13, ac.currentTime, .08); engine.f.frequency.setTargetAtTime(220 + Math.abs(speed) * .9, ac.currentTime, .1);
-  musicBus.gain.setTargetAtTime(speaking && !speaking.paused ? .18 : .75, ac.currentTime, .3);
+  musicBus.gain.setTargetAtTime(ownSong ? 0 : (speaking && !speaking.paused ? .25 : 1) * settings.music / 100, ac.currentTime, .3);
   if ((quietFor -= dt) > 0) return;
   quietFor = 3 + Math.random() * 5;
   if (goatNear) sfx.bleat(); else if (dark) [0, .07, .14, .21].forEach(d => tone(4200, ac.currentTime + d, .03, .02)); else sfx.bird();
 }
-function mute() {
-  muted = !muted; try { localStorage.setItem('muted', muted ? '1' : '0'); } catch {}
-  startSound(); if (master) master.gain.value = muted ? 0 : 1; if (muted) speaking?.pause(); label();
+function applySound() {
+  if (master) { master.gain.value = settings.sound ? 1 : 0; fx.gain.value = settings.effects / 100; musicBus.gain.value = ownSong ? 0 : settings.music / 100; }
+  if (ownSong) { ownSong.volume = settings.music / 100; if (!settings.sound || document.hidden) ownSong.pause(); else ownSong.play().catch(() => {}); }
+  if (!settings.sound) speaking?.pause();
 }
-const label = () => { const b = $('#snd'); b.textContent = muted ? 'Sound off' : 'Sound on'; b.setAttribute('aria-pressed', !muted); };
+// A song you choose from your own phone stays on your phone and plays instead of the city tune.
+const songBox = (mode, run) => new Promise((ok, no) => { const open = indexedDB.open('maslah', 1); open.onupgradeneeded = () => open.result.createObjectStore('files'); open.onerror = () => no(open.error); open.onsuccess = () => { const r = run(open.result.transaction('files', mode).objectStore('files')); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }; });
+function useSong(blob) { ownSong?.pause(); ownSong = null; if (blob) { ownSong = new Audio(URL.createObjectURL(blob)); ownSong.loop = true; } applySound(); }
+songBox('readonly', s => s.get('song')).then(b => { if (b) { ownSong = new Audio(URL.createObjectURL(b)); ownSong.loop = true; ownSong.volume = settings.music / 100; } }).catch(() => {});
+addEventListener('pointerdown', () => { if (ownSong?.paused && settings.sound) ownSong.play().catch(() => {}); });
 function chime(n = 0) { startSound(); if (!live()) return; [0, 4, 7, 12].forEach((s, i) => tone(392 * 2 ** ((s + n) / 12), ac.currentTime + i * .12, .7, .12)); }
-function say(key) { if (!voice[key] || muted) return false; speaking?.pause(); speaking = new Audio(voice[key]); speaking.play().catch(() => {}); return true; }
+function say(key) { if (!voice[key] || !settings.sound) return false; speaking?.pause(); speaking = new Audio(voice[key]); speaking.play().catch(() => {}); return true; }
 
 /* ---------- screens ---------- */
 function sheet(html) { const s = $('#sheet'); s.innerHTML = `<div class="card">${html}</div>`; s.hidden = false; stick = { x: 0, y: 0 }; }
 const close = () => { $('#sheet').hidden = true; recorder?.state === 'recording' && recorder.stop(); };
-// Ask the phone to fill the screen and turn sideways. Phones that refuse still play normally.
+// Fill the screen and hold the phone sideways where the browser allows it.
 async function goWide() {
   try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation.lock('landscape'); } catch {}
 }
 function home() {
-  $('#intro').hidden = playing; document.body.classList.toggle('playing', playing);
+  document.body.classList.toggle('playing', playing);
   shown = '';
   if (!playing) {
-    $('#ui').innerHTML = `<div class="start"><button class="big" data-a="play">Enter the city</button><button class="quiet" data-a="signin">${user ? 'Switch account' : 'Sign in'}</button>${user ? '' : '<button class="quiet" data-a="join">Create account</button>'}${installer ? '<button class="quiet" data-a="install">Install app</button>' : ''}</div>`;
+    const tile = (a, title, sub) => `<button data-a="${a}">${title}<small>${sub}</small></button>`;
+    $('#ui').innerHTML = `<div class="menu"><header><h1>Maslah City</h1><p>${user ? esc(user.name) : 'Guest'}<br>KSh ${game.cash.toLocaleString()} · Level ${game.level}</p></header>
+      <nav class="tiles">${tile('play', 'Play', 'Go into the city')}${tile('settings', 'Settings', 'Sound, graphics, controls')}${tile('story', 'My story', 'Everything you have done')}${tile('account', 'My account', user ? 'Moments and memories' : 'Sign in or join')}</nav></div>`;
     return;
   }
-  const pad = !driving || !wheelControls;
+  const pad = !driving || !settings.wheel;
   const left = pad ? '<div id="joy" aria-label="Move"><div id="knob"></div></div>' : '<div id="wheel" role="slider" aria-label="Steering wheel" aria-valuemin="-1" aria-valuemax="1" aria-valuenow="0" tabindex="0"><i></i><i></i><i></i><b></b></div>';
-  const rideButtons = driving ? `<button class="quiet" data-a="drive">Get out</button><button class="quiet" data-a="view">Camera</button><button class="quiet" data-a="controls">${wheelControls ? 'Use pad' : 'Use wheel'}</button>${vehicle === 'car' ? '<button class="quiet" data-a="horn">Horn</button>' : ''}` : '<button class="quiet" data-a="drive">Drive car</button><button class="quiet" data-a="cycle">Ride bicycle</button>';
-  const right = driving ? (wheelControls ? '<div class="pedals"><button class="pedal brake" data-pedal="-1">Brake</button><button class="pedal gas" data-pedal="1">Gas</button></div>' : '') : '<div class="fight"><button class="round" data-hit="kick">Kick</button><button class="round" data-hit="punch">Punch</button></div>';
+  const rideButtons = driving ? `<button class="quiet" data-a="drive">Get out</button><button class="quiet" data-a="view">Camera</button><button class="quiet" data-a="controls">${settings.wheel ? 'Use pad' : 'Use wheel'}</button>${vehicle === 'car' ? '<button class="quiet" data-a="horn">Horn</button>' : ''}` : '<button class="quiet" data-a="drive">Drive car</button><button class="quiet" data-a="cycle">Ride bicycle</button>';
+  const right = driving ? (settings.wheel ? '<div class="pedals"><button class="pedal brake" data-pedal="-1">Brake</button><button class="pedal gas" data-pedal="1">Gas</button></div>' : '') : '<div class="fight"><button class="round" data-hit="kick">Kick</button><button class="round" data-hit="punch">Punch</button></div>';
   $('#ui').innerHTML = `<div class="stats"><h1>Maslah City</h1><p id="money"></p><div class="bar" aria-label="Health"><div id="hp"></div></div><p id="mission" role="status"></p></div><button id="menu" class="quiet" data-a="menu">Menu</button>
   ${driving ? '<p id="speed">0 km/h</p>' : ''}<div class="left">${left}</div><div class="right"><button id="open" class="quiet" data-a="near" hidden></button><div class="rides">${rideButtons}</div>${right}</div>`;
   near = null; hud();
@@ -127,7 +133,7 @@ function home() {
   const joy = $('#joy'), knob = $('#knob');
   if (joy) {
     let id = null;
-    const move = e => { const r = joy.getBoundingClientRect(), h = r.width / 2; let x = (e.clientX - r.left - h) / (h * .7), y = (e.clientY - r.top - h) / (h * .7), m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; } stick = { x, y }; goal = null; knob.style.transform = `translate(${x * h * .55}px,${y * h * .55}px)`; };
+    const move = e => { const r = joy.getBoundingClientRect(), h = r.width / 2; let x = (e.clientX - r.left - h) / (h * .7), y = (e.clientY - r.top - h) / (h * .7); if (turned) [x, y] = [y, -x]; let m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; } stick = { x, y }; goal = null; knob.style.transform = `translate(${x * h * .55}px,${y * h * .55}px)`; };
     joy.onpointerdown = e => { id = e.pointerId; joy.setPointerCapture(id); move(e); };
     joy.onpointermove = e => { if (e.pointerId === id) move(e); };
     joy.onpointerup = joy.onpointercancel = () => { id = null; stick = { x: 0, y: 0 }; knob.style.transform = ''; };
@@ -186,14 +192,20 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 const A = {
   close,
-  play: () => { goWide(); playing = true; home(); chime(); },
+  start: () => { goWide(); $('#boot').classList.add('done'); document.body.classList.add('started'); chime(); },
+  play: () => { goWide(); playing = true; story.log.length || note('Entered Maslah City for the first time'); home(); chime(); },
+  quit: () => { playing = false; driving = false; speed = 0; close(); home(); },
+  settings: () => showSettings(),
+  story: () => showStory(),
+  account: () => accountMenu(),
+  nosong: async () => { await songBox('readwrite', x => x.delete('song')); useSong(null); showSettings(); },
+  wipe: (d, b) => { if (b.textContent !== 'Tap again to clear') return b.textContent = 'Tap again to clear'; story.log = []; for (const k of Object.keys(story)) if (typeof story[k] === 'number' && k !== 'since') story[k] = 0; saveStory(); showStory(); },
   cycle: () => toggleCar('bike'),
   view: () => nextView(),
-  controls: () => { wheelControls = !wheelControls; pedal = steer = 0; stick = { x: 0, y: 0 }; home(); },
+  controls: () => { settings.wheel = !settings.wheel; saveSettings(); pedal = steer = 0; stick = { x: 0, y: 0 }; home(); },
   skip: () => { game.job = null; clearThieves(); game.wait = 1; close(); },
   drive: () => toggleCar(driving ? vehicle : 'car'),
   horn: () => sfx.horn(),
-  mute: () => mute(),
   install: async () => { installer?.prompt(); installer = null; home(); },
   join: () => form('Create your account', 'register', field('Your name', 'name', 'required minlength="2" autocomplete="name"') + field('Email', 'email', 'type="email" required autocomplete="email"') + field('Password (at least 8 characters)', 'password', 'type="password" required minlength="8" autocomplete="new-password"') +
     `<label style="font-weight:400"><input type="checkbox" name="consent" required>I agree. My memories are private, except dreams I choose to share as stars. The keeper of this city can see my name, email, how many memories I have and when I visit. I will not post anything harmful.</label>`, 'Create account'),
@@ -209,7 +221,7 @@ const A = {
   rec: (d, b) => record(b, data => { clip = data; const s = $('#recok'); if (s) s.textContent = 'Voice note ready.'; }),
   near: () => near && openMemory(near.m.id),
   remove: async (d, b) => { if (b.textContent !== 'Tap again to remove') return b.textContent = 'Tap again to remove'; await api('/memories/' + d.id, 'DELETE'); await load(); close(); home(); },
-  menu: () => sheet(`<h2>Menu</h2><div class="row"><button data-a="close">Back to the game</button><button class="quiet" data-a="skip">Give me another job</button>${installer ? '<button class="quiet" data-a="install">Install app</button>' : ''}</div><h3>My 2027 moments</h3>${user ? `<p class="muted">Each moment you save builds a new place in your city.</p><div class="row"><button data-a="add">Save a moment</button><button class="quiet" data-a="film">Play the film of my year</button><button class="quiet" data-a="list">All my memories</button><button class="quiet" data-a="starlist">Stars from others</button>${user.admin ? '<button class="quiet" data-a="keeper">Keeper’s room</button>' : '<button class="quiet" data-a="claim">I am the keeper</button>'}<button class="quiet" data-a="out">Sign out</button><button class="quiet" data-a="bye">Delete my account</button></div>` : '<p class="muted">Create a free account to save moments and grow your own city.</p><div class="row"><button class="quiet" data-a="join">Create account</button><button class="quiet" data-a="signin">Sign in</button></div>'}`),
+  menu: () => sheet(`<h2>Paused</h2><div class="row"><button data-a="close">Back to the game</button><button class="quiet" data-a="skip">Give me another job</button><button class="quiet" data-a="settings">Settings</button><button class="quiet" data-a="story">My story</button><button class="quiet" data-a="account">My moments</button><button class="quiet" data-a="quit">Main menu</button></div>`),
   list: () => sheet(`<h2>My memories</h2>${memories.map(m => `<div class="item"><button class="quiet" data-a="see" data-id="${esc(m.id)}">${esc(m.title)}</button> <span class="muted">${esc(m.day)}</span></div>`).join('') || '<p class="muted">Nothing yet. Save your first moment.</p>'}<div class="row"><button data-a="close">Close</button></div>`),
   see: d => openMemory(d.id),
   starlist: () => sheet(`<h2>Stars from others</h2>${stars.map(s => `<div class="item"><b>${esc(s.who)}</b>: ${esc(s.title)} <button class="quiet" data-a="report" data-id="${esc(s.id)}">Report</button></div>`).join('') || '<p class="muted">No shared dreams yet.</p>'}<div class="row"><button data-a="close">Close</button></div>`),
@@ -241,7 +253,7 @@ const A = {
       run.at = built().find(b => b.m.id === m.id) || { x: 0, y: 0, sky: m.kind === 'dream' };
       cap(`${m.day}: ${m.title}`); chime(i++ % 5);
       let ms = 3200;
-      if (m.has_voice) { try { const { memory } = await api('/memories/' + m.id); if (muted) throw 0; speaking?.pause(); speaking = new Audio(memory.voice); await speaking.play(); await new Promise(r => { speaking.onended = speaking.onpause = r; setTimeout(r, 30000); }); ms = 800; } catch {} }
+      if (m.has_voice) { try { const { memory } = await api('/memories/' + m.id); if (!settings.sound) throw 0; speaking?.pause(); speaking = new Audio(memory.voice); await speaking.play(); await new Promise(r => { speaking.onended = speaking.onpause = r; setTimeout(r, 30000); }); ms = 800; } catch {} }
       await wait(ms);
     }
     if (film !== run) return;
@@ -249,6 +261,31 @@ const A = {
   },
   stop: () => { film = null; speaking?.pause(); home(); }
 };
+function accountMenu() {
+  sheet(`<h2>My 2027 moments</h2>${user ? `<p class="muted">Signed in as ${esc(user.name)}. Each moment you save builds a new place in your city.</p><div class="row"><button data-a="add">Save a moment</button><button class="quiet" data-a="film">Play the film of my year</button><button class="quiet" data-a="list">All my memories</button><button class="quiet" data-a="starlist">Stars from others</button>${user.admin ? '<button class="quiet" data-a="keeper">Keeper’s room</button>' : '<button class="quiet" data-a="claim">I am the keeper</button>'}<button class="quiet" data-a="out">Sign out</button><button class="quiet" data-a="bye">Delete my account</button></div>` : '<p class="muted">Create a free account to save moments and grow your own city.</p><div class="row"><button data-a="join">Create account</button><button class="quiet" data-a="signin">Sign in</button></div>'}<div class="row"><button class="quiet" data-a="close">Close</button></div>`);
+}
+function showSettings() {
+  const range = (label, key, min, max) => `<label class="set">${label}<input type="range" data-set="${key}" min="${min}" max="${max}" value="${settings[key]}"></label>`;
+  const check = (label, key) => `<label class="set">${label}<input type="checkbox" data-set="${key}" ${settings[key] ? 'checked' : ''}></label>`;
+  const pick = (label, key, list) => `<label class="set">${label}<select data-set="${key}">${list.map(([v, t]) => `<option value="${v}" ${String(settings[key]) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
+  sheet(`<h2>Settings</h2><h3>Sound</h3>${check('Sound', 'sound')}${range('Music volume', 'music', 0, 100)}${range('Effects volume', 'effects', 0, 100)}
+    <label class="set">My own music<input type="file" id="song" accept="audio/*"></label>${ownSong ? '<div class="row"><button class="quiet" data-a="nosong">Use the city tune again</button></div>' : '<p class="muted">Pick a song from your phone to play while you play. It stays on your phone.</p>'}
+    <h3>Graphics</h3>${pick('Quality', 'quality', [['low', 'Low, for smooth play'], ['medium', 'Medium'], ['high', 'High']])}${pick('Frames per second', 'fps', [[30, '30, saves battery'], [60, '60']])}${check('Show frames per second', 'showFps')}
+    <h3>Controls</h3>${range('Camera speed', 'look', 40, 200)}${check('Steering wheel in the car', 'wheel')}
+    <div class="row"><button data-a="close">Done</button>${installer ? '<button class="quiet" data-a="install">Install app</button>' : ''}</div>`);
+  $('#song').onchange = async e => { const f = e.target.files[0]; if (!f) return; if (f.size > 20e6) return toast('Choose a song under 20 MB.'); await songBox('readwrite', x => x.put(f, 'song')); useSong(f); showSettings(); };
+}
+addEventListener('input', e => {
+  const k = e.target.dataset?.set; if (!k) return; const el = e.target;
+  settings[k] = el.type === 'checkbox' ? el.checked : el.type === 'range' || k === 'fps' ? Number(el.value) : el.value;
+  saveSettings(); applySound(); applyGraphics(); if (k === 'wheel' && playing) home();
+});
+function showStory() {
+  const fact = (v, t) => `<div><b>${v}</b><span>${t}</span></div>`, km = m => m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(1) + ' km', s = story;
+  sheet(`<h2>My story</h2><p class="muted">Playing since ${new Date(s.since).toLocaleDateString()}. This record is kept on this phone.</p><div class="facts">${fact(Math.round(s.seconds / 60) + ' min', 'time in the city')}${fact(s.jobs, 'jobs done')}${fact('KSh ' + s.earned.toLocaleString(), 'earned')}${fact('KSh ' + s.spent.toLocaleString(), 'spent')}${fact(km(s.walked), 'walked')}${fact(km(s.driven), 'driven and cycled')}${fact(km(s.flown), 'flown')}${fact(s.thieves, 'thieves stopped')}${fact(s.crashes, 'crashes')}</div>
+    <h3>What happened</h3>${s.log.map(e => `<div class="item">${esc(e.text)}<br><span class="muted">${new Date(e.t).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</span></div>`).join('') || '<p class="muted">Nothing yet. Go and play.</p>'}
+    <div class="row"><button data-a="close">Close</button><button class="quiet" data-a="wipe">Clear my story</button></div>`);
+}
 const F = {
   register: async d => { const r = await api('/register', 'POST', { ...d, consent: d.consent === 'on' }); user = r.user; await load(); home(); say('welcome') || chime(); sheet(`<h2>Save your recovery code</h2><p>If you forget your password, this is the only way back. It is shown once.</p><h2>${esc(r.recovery)}</h2><div class="row"><button data-a="close">I saved it</button></div>`); },
   login: async d => { user = (await api('/login', 'POST', d)).user; await load(); close(); home(); say(hour() < 12 ? 'morning' : night() ? 'night' : 'welcome') || chime(); },
@@ -263,7 +300,6 @@ const F = {
   bye: async d => { await api('/delete-account', 'POST', d); user = null; memories = []; close(); home(); toast('Your account is deleted.'); },
   claim: async d => { await api('/claim', 'POST', d); user.admin = true; close(); A.keeper(); }
 };
-label();
 document.addEventListener('click', async e => { const b = e.target.closest('[data-a]'); if (!b) return; startSound(); if (!['horn', 'drive', 'cycle'].includes(b.dataset.a)) sfx.tap(); try { await A[b.dataset.a](b.dataset, b); } catch (x) { toast(x.message); } });
 document.addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target, btn = f.querySelector('button:not([type])'), err = f.querySelector('.err'); btn.disabled = true; err.textContent = '';
@@ -273,6 +309,6 @@ async function load() { memories = (await api('/memories')).memories; }
 async function loadStars() { stars = (await api('/stars')).stars; }
 async function loadVoice() { voice = await api('/village-voice'); }
 (async () => {
-  requestAnimationFrame(frame); home();
+  applyGraphics(); requestAnimationFrame(frame); home(); cityReady = true;
   try { user = (await api('/me')).user; if (user) await load(); home(); await Promise.all([loadStars(), loadVoice()]); } catch (e) { toast(e.message); }
 })();

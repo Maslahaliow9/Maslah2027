@@ -29,8 +29,8 @@ function newJob() {
   announce(game.job.text);
 }
 function finish(won, why) {
-  if (won) { game.cash += game.job.pay; game.level++; keep(); announce(`Done! You earned KSh ${game.job.pay}`); chime(3); }
-  else { announce(why); sfx.crash(.3); }
+  if (won) { story.jobs++; story.earned += game.job.pay; note(`${game.job.text}: done, KSh ${game.job.pay}`); game.cash += game.job.pay; game.level++; keep(); announce(`Done! You earned KSh ${game.job.pay}`); chime(3); }
+  else { story.failed++; note(`${game.job.text}: ${why}`); announce(why); sfx.crash(.3); }
   game.job = null; clearThieves(); game.wait = 4;
 }
 function attack(kind) {
@@ -43,7 +43,7 @@ function attack(kind) {
   target.hp -= kick ? 34 : 19; target.wait = Math.max(target.wait, .5); sfx.crash(kick ? .35 : .18); sfx.grunt(); navigator.vibrate?.(30);
   const d = gap(target, hero) || 1, push = kick ? .9 : .3, nx = target.x + (target.x - hero.x) / d * push, ny = target.y + (target.y - hero.y) / d * push;
   if (!hitsWall(nx, ny, .35)) { target.x = nx; target.y = ny; }
-  if (target.hp <= 0) { target.down = 2; game.cash += 50; keep(); }
+  if (target.hp <= 0) { target.down = 2; story.thieves++; story.earned += 50; game.cash += 50; keep(); }
 }
 function gameUpdate(dt) {
   game.cool -= dt; game.bannerT -= dt; game.hurtT -= dt;

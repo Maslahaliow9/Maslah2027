@@ -2,8 +2,8 @@
 // The 3D city: streets, buildings, people, vehicles and the camera. Units are metres; "y" in game logic is the map's north-south axis.
 const cv = document.querySelector('#world'), over = document.querySelector('#labels'), o2 = over.getContext('2d');
 const MID = 0, ROADS = [-120, -60, 0, 60, 120], HALF = 5, EDGE = 190;
-let W = 0, H = 0, born = null, bornAt = 0, near = null, goal = null, stick = { x: 0, y: 0 }, driving = false, vehicle = 'car', yaw = 0, speed = 0, shake = 0, walking = false;
-let camYaw = 0, camPitch = .28, camDist = 7, view = 0, pedal = 0, steer = 0, wheelControls = true;
+let born = null, bornAt = 0, near = null, goal = null, stick = { x: 0, y: 0 }, driving = false, vehicle = 'car', yaw = 0, speed = 0, shake = 0, walking = false;
+let camYaw = 0, camPitch = .28, camDist = 7, view = 0, pedal = 0, steer = 0, fpsCount = 0, fpsTime = 0, fpsNow = 0;
 const VIEWS = ['Behind', 'Driver seat', 'From above'];
 const hero = { x: 3.5, y: 14, step: 0, face: 0 };
 const rnd = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
@@ -11,7 +11,6 @@ const hour = () => Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', ho
 const night = () => { const h = hour(); return h >= 19 || h < 6; };
 
 const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(1.5, devicePixelRatio || 1));
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(60, 2, .1, 600);
 const dark0 = night(), SKY = dark0 ? 0x34407a : 0x9fd0f5;
@@ -21,10 +20,16 @@ const sun = new THREE.DirectionalLight(dark0 ? 0xffc9a0 : 0xfff0d8, dark0 ? 1.1 
 sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -35, right: 35, top: 35, bottom: -35, far: 140 }); sun.shadow.bias = -.002;
 scene.add(sun, sun.target);
 function size() {
-  W = innerWidth; H = innerHeight; renderer.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix();
+  renderer.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix();
   const d = Math.min(1.75, devicePixelRatio || 1); over.width = W * d; over.height = H * d; o2.setTransform(d, 0, 0, d, 0, 0);
 }
-addEventListener('resize', size); size();
+addEventListener('turned', size); size();
+// Graphics quality: sharpness, shadows and how far you can see.
+function applyGraphics() {
+  const q = settings.quality, dpr = devicePixelRatio || 1;
+  renderer.setPixelRatio(q === 'low' ? Math.min(dpr, .8) : q === 'high' ? Math.min(dpr, 2) : Math.min(dpr, 1.35));
+  sun.castShadow = q !== 'low'; scene.fog.near = q === 'low' ? 45 : 80; scene.fog.far = q === 'low' ? 150 : q === 'high' ? 340 : 270; cam.far = scene.fog.far + 160; size();
+}
 
 /* ---------- materials and painted textures ---------- */
 const mats = new Map();
@@ -359,8 +364,9 @@ const nextView = () => { view = (view + 1) % VIEWS.length; if (view === 1 && veh
 /* ---------- each frame ---------- */
 let last = 0, stride = 0;
 function drive(dt) {
+  story.driven += Math.abs(speed) * dt;
   const v = ride(), isCar = vehicle === 'car', max = isCar ? 24 : 8.5;
-  const gas = wheelControls ? pedal : -stick.y, turn = wheelControls ? steer : stick.x;
+  const gas = settings.wheel ? pedal : -stick.y, turn = settings.wheel ? steer : stick.x;
   if (gas > .15) speed += (speed < 0 ? 22 : isCar ? 9 : 4) * gas * dt;
   else if (gas < -.15) speed += (speed > 0 ? 22 : 5) * gas * dt;
   else speed -= Math.sign(speed) * Math.min(Math.abs(speed), (isCar ? 4 : 2) * dt);
@@ -368,7 +374,7 @@ function drive(dt) {
   const a = v.a + turn * dt * (isCar ? 1.7 : 2.2) * Math.max(-1, Math.min(1, speed / 5)) / (1 + Math.abs(speed) / 22);
   const stuck = vehicleHits(v.x, v.y, v.a, vehicle), nx = v.x + Math.sin(a) * speed * dt, ny = v.y - Math.cos(a) * speed * dt;
   if (stuck || !vehicleHits(nx, ny, a, vehicle)) { v.x = nx; v.y = ny; v.a = a; v.x = Math.max(-EDGE, Math.min(EDGE, v.x)); v.y = Math.max(-EDGE, Math.min(EDGE, v.y)); }
-  else if (Math.abs(speed) > 1) { const hard = Math.min(1, Math.abs(speed) / 14); if (hard > .2) { sfx.crash(hard); shake = hard; navigator.vibrate?.(140 * hard); frighten(v.x, v.y, 9); } speed *= -.2; }
+  else if (Math.abs(speed) > 1) { const hard = Math.min(1, Math.abs(speed) / 14); if (hard > .2) { story.crashes++; if (hard > .6) note('Had a hard crash'); sfx.crash(hard); shake = hard; navigator.vibrate?.(140 * hard); frighten(v.x, v.y, 9); } speed *= -.2; }
   else speed = 0;
   if (isCar && Math.abs(speed) > 11) frighten(v.x + Math.sin(v.a) * 6, v.y - Math.cos(v.a) * 6, 5);
   yaw = v.a; hero.x = v.x; hero.y = v.y;
@@ -384,6 +390,7 @@ function walk(dt) {
   const blocked = (px, py) => hits(px, py, .35) || (Math.hypot(px - car.x, py - car.y) < 1.5) || folk.some(p => p.scared <= 0 && Math.hypot(px - p.x, py - p.y) < .55) || traffic.some(t => Math.hypot(px - t.x, py - t.y) < 1.5);
   const stuck = blocked(hero.x, hero.y), mx = stuck || !blocked(nx, hero.y), my = stuck || !blocked(hero.x, ny);
   if (mx) hero.x = nx; if (my) hero.y = ny;
+  if (mx || my) story.walked += v;
   hero.face = Math.PI - yaw;
   if (mx || my) { walking = run ? 1.4 : .9; hero.step += dt * (run ? 11 : 7.5); if (Math.floor(hero.step / Math.PI) !== stride) { stride = Math.floor(hero.step / Math.PI); sfx.foot(); } } else goal = null;
 }
@@ -398,6 +405,8 @@ function aim(dt) {
     eye.lerp(new THREE.Vector3(f.x, a.sky ? 3 : 4, f.y), Math.min(1, dt * 1.2)); look.lerp(new THREE.Vector3(a.x, a.sky ? 30 : 2.5, a.y), Math.min(1, dt * 2));
     cam.position.copy(eye); cam.lookAt(look); return;
   }
+  // before you start, the camera circles the city
+  if (!playing) { const a = performance.now() / 14000; cam.position.set(Math.sin(a) * 34, 13, Math.cos(a) * 34); cam.lookAt(0, 2, 0); return; }
   if (driving && view === 1) {
     // forward is (fx, fz); the driver sits on the right, as in Kenya
     const fx = Math.sin(car.a), fz = -Math.cos(car.a), side = .36, back = .32;
@@ -446,7 +455,7 @@ function update(dt, now) {
   if (driving && vehicle === 'car') {
     for (const w of myCar.wheels) { w.spin.rotation.x += speed * dt / .34; if (w.front) w.turn.rotation.y = -turn * .45; }
     myCar.wheel.rotation.z = turn * 1.3;
-    const g = wheelControls ? pedal : -stick.y; myCar.pedals[1].rotation.x = g < -.15 ? .5 : 0; myCar.pedals[0].rotation.x = g > .15 ? .5 : 0;
+    const g = settings.wheel ? pedal : -stick.y; myCar.pedals[1].rotation.x = g < -.15 ? .5 : 0; myCar.pedals[0].rotation.x = g > .15 ? .5 : 0;
     const kmh = Math.round(Math.abs(speed) * 3.6); if (kmh !== dialShown) { dialShown = kmh; const d = myCar.dial; d.fillStyle = '#05070a'; d.fillRect(0, 0, 256, 96); d.fillStyle = '#6fe0ff'; d.font = '700 56px sans-serif'; d.textAlign = 'center'; d.fillText(kmh + ' km/h', 128, 68); myCar.dialTex.needsUpdate = true; }
     const dash = document.querySelector('#speed'); if (dash) dash.textContent = kmh + ' km/h';
   }
@@ -461,6 +470,8 @@ function update(dt, now) {
   soundscape(dt, night(), driving && vehicle === 'car' ? speed * 28 : 0, goats.some(p => Math.hypot(p.x - hero.x, p.y - hero.y) < 7));
 }
 function frame(now) {
+  if (now - last < 1000 / settings.fps - 4) return requestAnimationFrame(frame);
+  fpsCount++; if (now - fpsTime > 1000) { fpsNow = Math.round(fpsCount * 1000 / (now - fpsTime)); fpsCount = 0; fpsTime = now; }
   const dt = Math.min(.05, (now - last) / 1000) || .016; last = now;
   // Nothing moves or draws behind an open screen, which saves battery.
   if (document.querySelector('#sheet').hidden) {
@@ -471,23 +482,25 @@ function frame(now) {
       for (const p of folk) if (p.scared > 2.4) { const s = project(p.x, 2.2, p.y); if (s && s[2] < 30) { o2.strokeStyle = '#1a1020'; o2.strokeText('Aaah!', s[0], s[1]); o2.fillStyle = '#ffd34d'; o2.fillText('Aaah!', s[0], s[1]); } }
     }
     gameHUD();
+    if (settings.showFps) { o2.font = '700 12px monospace'; o2.textAlign = 'left'; o2.fillStyle = '#7dff9a'; o2.fillText(fpsNow + ' FPS', 12, H - 6); }
   }
   requestAnimationFrame(frame);
 }
 
 /* ---------- touch, mouse and keys ---------- */
 let drag = null; const touches = new Map(); let pinch = 0;
-cv.addEventListener('pointerdown', e => { if (!playing || film) return; cv.setPointerCapture(e.pointerId); touches.set(e.pointerId, e); if (touches.size === 1) drag = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, moved: false }; else { const [a, b] = [...touches.values()]; pinch = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); } });
+cv.addEventListener('pointerdown', e => { if (!playing || film) return; cv.setPointerCapture(e.pointerId); touches.set(e.pointerId, e); if (touches.size === 1) { const p = at(e); drag = { x: p.x, y: p.y, lx: p.x, ly: p.y, moved: false }; } else { const [a, b] = [...touches.values()]; pinch = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); } });
 cv.addEventListener('pointermove', e => {
   if (!touches.has(e.pointerId)) return; touches.set(e.pointerId, e);
   if (touches.size > 1) { const [a, b] = [...touches.values()], d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); camDist = Math.max(2.5, Math.min(18, camDist * pinch / (d || 1))); pinch = d; if (drag) drag.moved = true; return; }
-  if (!drag) return; if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 8) drag.moved = true;
-  if (drag.moved) { camYaw += (e.clientX - drag.lx) * .007; camPitch = Math.max(-.05, Math.min(1.2, camPitch + (e.clientY - drag.ly) * .005)); goal = null; } drag.lx = e.clientX; drag.ly = e.clientY;
+  if (!drag) return; const p = at(e), gain = settings.look / 100; if (Math.hypot(p.x - drag.x, p.y - drag.y) > 8) drag.moved = true;
+  if (drag.moved) { camYaw += (p.x - drag.lx) * .007 * gain; camPitch = Math.max(-.05, Math.min(1.2, camPitch + (p.y - drag.ly) * .005 * gain)); goal = null; } drag.lx = p.x; drag.ly = p.y;
 });
 const release = e => {
   if (!touches.delete(e.pointerId) || touches.size) return; const d = drag; drag = null; if (!d || d.moved || driving || e.type !== 'pointerup') return;
-  for (const b of built()) { const p = project(b.x, 2.5, b.y); if (p && p[2] < 45 && Math.hypot(p[0] - e.clientX, p[1] - e.clientY) < 500 / p[2] + 30) return openMemory(b.m.id); }
-  const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(e.clientX / W * 2 - 1, 1 - e.clientY / H * 2), cam);
+  const c = at(e);
+  for (const b of built()) { const p = project(b.x, 2.5, b.y); if (p && p[2] < 45 && Math.hypot(p[0] - c.x, p[1] - c.y) < 500 / p[2] + 30) return openMemory(b.m.id); }
+  const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(c.x / W * 2 - 1, 1 - c.y / H * 2), cam);
   const hit = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3()); if (hit && hit.distanceTo(cam.position) < 40) goal = { x: hit.x, y: hit.z };
 };
 cv.addEventListener('pointerup', release); cv.addEventListener('pointercancel', release);

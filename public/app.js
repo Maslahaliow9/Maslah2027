@@ -27,23 +27,6 @@ function noise(at, length, level, freq, out = fx) {
   if (!hiss) { hiss = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = hiss.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
   const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = hiss; f.type = 'bandpass'; f.frequency.value = freq; g.gain.setValueAtTime(level, at); g.gain.exponentialRampToValueAtTime(.0001, at + length); s.connect(f); f.connect(g); g.connect(out); s.start(at, Math.random() * .5); s.stop(at + length);
 }
-// A gentle four-chord tune with a hand drum, written for this city.
-const CHORDS = [[0, 3, 7], [-4, 0, 3], [3, 7, 10], [-2, 2, 5]];
-const TUNE = [12, null, 15, 17, 19, null, 17, 15, 12, null, 10, 12, 15, null, null, null, 19, null, 22, 19, 17, null, 15, 17, 12, null, 10, 7, 12, null, null, null];
-let step = 0, nextAt = 0;
-function schedule() {
-  if (!ac || ac.state !== 'running') return;
-  if (nextAt < ac.currentTime) nextAt = ac.currentTime + .05;
-  while (nextAt < ac.currentTime + .6) {
-    const chord = CHORDS[Math.floor(step / 8) % 4], beat = step % 8;
-    if (beat === 0) for (const n of chord) tone(NOTE(n), nextAt, 2.5, .05, 'triangle', musicBus);
-    if (beat === 0 || beat === 5) tone(NOTE(chord[0] - 12), nextAt, .5, .16, 'sine', musicBus);
-    if (beat === 0 || beat === 3 || beat === 6) tone(130, nextAt, .18, .18, 'sine', musicBus, 60);
-    noise(nextAt, beat % 2 ? .09 : .04, beat % 2 ? .06 : .03, 6500, musicBus);
-    const m = TUNE[step % TUNE.length]; if (m !== null) { tone(NOTE(m), nextAt, .55, .09, 'sine', musicBus); tone(NOTE(m + 12), nextAt, .25, .018, 'sine', musicBus); }
-    nextAt += .31; step++;
-  }
-}
 function startSound() {
   if (ac) { if (ac.state === 'suspended' && !document.hidden) ac.resume(); return; }
   try {
@@ -68,16 +51,17 @@ const sfx = {
   scream: () => { if (!live()) return; for (const [delay, pitch] of [[0, 820], [.18, 1050]]) { const t = ac.currentTime + delay, o = ac.createOscillator(), wob = ac.createOscillator(), depth = ac.createGain(), f = ac.createBiquadFilter(), g = ac.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(pitch * .7, t); o.frequency.linearRampToValueAtTime(pitch, t + .12); o.frequency.linearRampToValueAtTime(pitch * .75, t + .6); wob.frequency.value = 7; depth.gain.value = 35; wob.connect(depth); depth.connect(o.frequency); f.type = 'bandpass'; f.frequency.value = 1300; f.Q.value = 1.4; g.gain.setValueAtTime(.001, t); g.gain.exponentialRampToValueAtTime(.16, t + .06); g.gain.exponentialRampToValueAtTime(.001, t + .65); o.connect(f); f.connect(g); g.connect(fx); o.start(t); wob.start(t); o.stop(t + .7); wob.stop(t + .7); } },
   bird: () => live() && [0, .11, .24].forEach(d => tone(2200 + Math.random() * 900, ac.currentTime + d, .08, .035, 'sine', fx, 3200))
 };
-// Called every frame: the engine follows the car, and now and then the city makes its own noises.
+// Called every frame: the engine follows the car, and the goats have their say.
 let quietFor = 2;
 function soundscape(dt, dark, speed, goatNear) {
   if (!live()) return;
   engine.g.gain.setTargetAtTime(driving && vehicle === 'car' ? .11 + Math.abs(speed) / 6000 : 0, ac.currentTime, .1);
   engine.o.frequency.setTargetAtTime(42 + Math.abs(speed) * .13, ac.currentTime, .08); engine.f.frequency.setTargetAtTime(220 + Math.abs(speed) * .9, ac.currentTime, .1);
   musicBus.gain.setTargetAtTime(ownSong ? 0 : (speaking && !speaking.paused ? .25 : 1) * settings.music / 100, ac.currentTime, .3);
+  ambience(dt);
   if ((quietFor -= dt) > 0) return;
   quietFor = 3 + Math.random() * 5;
-  if (goatNear) sfx.bleat(); else if (dark) [0, .07, .14, .21].forEach(d => tone(4200, ac.currentTime + d, .03, .02)); else sfx.bird();
+  if (goatNear) sfx.bleat();
 }
 function applySound() {
   if (master) { master.gain.value = settings.sound ? 1 : 0; fx.gain.value = settings.effects / 100; musicBus.gain.value = ownSong ? 0 : settings.music / 100; }
@@ -273,7 +257,7 @@ function showSettings() {
   const range = (label, key, min, max) => `<label class="set">${label}<input type="range" data-set="${key}" min="${min}" max="${max}" value="${settings[key]}"></label>`;
   const check = (label, key) => `<label class="set">${label}<input type="checkbox" data-set="${key}" ${settings[key] ? 'checked' : ''}></label>`;
   const pick = (label, key, list) => `<label class="set">${label}<select data-set="${key}">${list.map(([v, t]) => `<option value="${v}" ${String(settings[key]) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
-  sheet(`<h2>Settings</h2><h3>Sound</h3>${check('Sound', 'sound')}${range('Music volume', 'music', 0, 100)}${range('Effects volume', 'effects', 0, 100)}
+  sheet(`<h2>Settings</h2><h3>Sound</h3>${check('Sound', 'sound')}${pick('Music', 'station', [...Object.entries(STATIONS).map(([k, v]) => [k, v.name]), ['none', 'No music, just the outdoors']])}${range('Music volume', 'music', 0, 100)}${range('Nature and weather', 'nature', 0, 100)}${pick('Weather', 'weather', [['changing', 'Changes by itself'], ['clear', 'Always clear'], ['rain', 'Rain']])}${range('Effects volume', 'effects', 0, 100)}
     <label class="set">My own music<input type="file" id="song" accept="audio/*"></label>${ownSong ? '<div class="row"><button class="quiet" data-a="nosong">Use the city tune again</button></div>' : '<p class="muted">Pick a song from your phone to play while you play. It stays on your phone.</p>'}
     <h3>Graphics</h3>${pick('Quality', 'quality', [['low', 'Low, for smooth play'], ['medium', 'Medium'], ['high', 'High']])}${pick('Frames per second', 'fps', [[30, '30, saves battery'], [60, '60']])}${check('Show frames per second', 'showFps')}
     <h3>Controls</h3>${range('Camera speed', 'look', 40, 200)}${check('Steering wheel in the car', 'wheel')}

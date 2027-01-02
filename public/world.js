@@ -499,6 +499,7 @@ function update(dt, now) {
   else if (!praying) { place(me, hero.x, hero.y, hero.face); me.root.position.y = 0; const s = game.swing, k = s ? Math.sin((1 - s.t / .25) * Math.PI) : 0; pose(me, { amount: walking, phase: hero.step, punch: s && !s.kick ? k : 0, kick: s?.kick ? k : 0 }); }
   memoryPhotos();
   placesUpdate(dt);
+  weather(dt);
   aim(dt);
   const t = who(); sun.position.set(t.x + 25, 45, t.y + 18); sun.target.position.set(t.x, 0, t.y);
   soundscape(dt, night(), driving && vehicle === 'car' ? speed * 28 : 0, goats.some(p => Math.hypot(p.x - hero.x, p.y - hero.y) < 7));

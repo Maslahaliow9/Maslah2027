@@ -1,6 +1,6 @@
 'use strict';
 // Runs first: keeps the game sideways, remembers settings and your story, and plays the opening.
-const DEFAULTS = { sound: true, music: 70, effects: 90, quality: 'medium', fps: 60, showFps: false, look: 100, wheel: true };
+const DEFAULTS = { sound: true, station: 'afro', nature: 70, weather: 'changing', music: 60, effects: 90, quality: 'medium', fps: 60, showFps: false, look: 100, wheel: true };
 const load_ = (key, base) => { try { return { ...base, ...JSON.parse(localStorage.getItem(key)) }; } catch { return { ...base }; } };
 const store_ = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} };
 const settings = load_('maslahsettings', DEFAULTS);

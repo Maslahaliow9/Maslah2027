@@ -49,6 +49,7 @@ function strut(material, ax, ay, az, bx, by, bz, r) {
   if (!bag.has(material)) bag.set(material, []); bag.get(material).push(g);
 }
 const block = (x0, z0, x1, z1, h = 13) => boxes.push({ x0, z0, x1, z1, h });
+const sea = (x0, z0, x1, z1) => boxes.push({ x0, z0, x1, z1, h: 2, water: true });
 const basic = colour => { const k = 'b' + colour; if (!mats.has(k)) mats.set(k, new THREE.MeshBasicMaterial({ color: colour })); return mats.get(k); };
 const glassWall = tint => {
   const key = 'glass' + tint;
@@ -179,7 +180,7 @@ function scenery() {
     const water = mat(land.night ? 0x10335a : land.id === 'islands' ? 0x27b8c4 : 0x2a7fb5);
     put(flat, water, 0, .06, 420, 900, 1, 584); put(flat, mat(0xe9d3a0), 0, .05, 126, 400, 1, 6);
     const walk = land.id === 'islands' || land.id === 'coast';
-    if (walk) { slab(mat(0x9a7146), 30, .12, 157, 5, .1, 60); for (let z = 132; z < 186; z += 5) for (const x of [27.4, 32.6]) put(cyl, mat(0x6b4a2f), x, .6, z, .1, 1.2, .1); block(-200, 129, 27.5, 400, 2); block(32.5, 129, 200, 400, 2); block(27, 186, 33, 400, 2); } else block(-200, 129, 200, 400, 2);
+    if (walk) { slab(mat(0x9a7146), 30, .12, 157, 5, .1, 60); for (let z = 132; z < 186; z += 5) for (const x of [27.4, 32.6]) put(cyl, mat(0x6b4a2f), x, .6, z, .1, 1.2, .1); sea(-200, 129, 27.5, 400); sea(32.5, 129, 200, 400); sea(27, 186, 33, 400); } else sea(-200, 129, 200, 400);
     if (land.id === 'islands') for (const [x, z] of [[18, 150], [42, 162], [18, 176], [-10, 155], [60, 148]]) { for (const dx of [-2.5, 2.5]) for (const dz of [-2, 2]) put(cyl, mat(0x6b4a2f), x + dx, .6, z + dz, .15, 1.2, .15); slab(mat(0x9a7146), x, 1.25, z, 7, .2, 6); slab(mat(0xb58a55), x, 2.5, z, 5, 2.4, 4); put(cone, mat(0x8a6a34, { flatShading: true }), x, 5.1, z, 4.6, 2.8, 4); }
     for (let i = 0; i < 9; i++) { const x = -150 + i * 36 + rnd(i) * 10, z = 145 + rnd(i + 4) * 34; if (x > 10 && x < 50) continue; const c = mat([0xffffff, 0x14529c, 0xb3261e, 0x1f6b4a][i % 4]); slab(c, x, .6, z, 7, .9, 2.4); put(cone, c, x + 4.3, .6, z, .6, 1.7, 1.2, 0, 0, -Math.PI / 2); slab(mat(0xdfe6ea), x - .8, 1.5, z, 3, 1, 1.8); }
   }

@@ -41,6 +41,7 @@ function attack(kind) {
   game.cool = kick ? .7 : .35; game.swing = { kick, t: .25 };
   if (target) { yaw = Math.atan2(target.x - hero.x, -(target.y - hero.y)); hero.face = Math.PI - yaw; }
   frighten(hero.x, hero.y, 7);
+  if (!target) { const p = folk.find(p => p.down <= 0 && gap(p, hero) < range); if (p) { yaw = Math.atan2(p.x - hero.x, -(p.y - hero.y)); hero.face = Math.PI - yaw; p.scared = 0; return hitPerson(p, kick); } }
   if (!target || gap(target, hero) > range) { if (live()) noise(ac.currentTime, .12, .12, 1500); return; }
   target.hp -= kick ? 34 : 19; target.wait = Math.max(target.wait, .5); sfx.crash(kick ? .35 : .18); sfx.grunt(); navigator.vibrate?.(30);
   const d = gap(target, hero) || 1, push = kick ? .9 : .3, nx = target.x + (target.x - hero.x) / d * push, ny = target.y + (target.y - hero.y) / d * push;

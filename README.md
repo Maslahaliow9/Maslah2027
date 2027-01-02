@@ -11,6 +11,7 @@ The 3D engine is [three.js](https://threejs.org) (MIT licence, in `public/lib`).
 ## Your 2027 moments
 
 - Townspeople, goats and traffic move around. People scream and run from fights and crashes.
+- Talk to townspeople, who remember if you hurt them. Keep a dog. Your home has a gym and a swimming pool, and you can swim in the sea.
 - Original music stations, nature sounds and rain, all chosen in Settings.
 - People are built from the [MakeHuman community](https://github.com/makehumancommunity/mpfb2) model (CC0) by `tools/bodies.py`.
 - "My story" keeps a record of what you have done, on your own phone.

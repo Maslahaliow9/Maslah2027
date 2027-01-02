@@ -49,6 +49,7 @@ const sfx = {
   bleat: () => live() && [0, .09, .18].forEach((d, i) => tone(520 - i * 20, ac.currentTime + d, .1, .05, 'sawtooth')),
   grunt: () => live() && tone(150 + Math.random() * 60, ac.currentTime, .16, .22, 'sawtooth', fx, 80),
   scream: () => { if (!live()) return; for (const [delay, pitch] of [[0, 820], [.18, 1050]]) { const t = ac.currentTime + delay, o = ac.createOscillator(), wob = ac.createOscillator(), depth = ac.createGain(), f = ac.createBiquadFilter(), g = ac.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(pitch * .7, t); o.frequency.linearRampToValueAtTime(pitch, t + .12); o.frequency.linearRampToValueAtTime(pitch * .75, t + .6); wob.frequency.value = 7; depth.gain.value = 35; wob.connect(depth); depth.connect(o.frequency); f.type = 'bandpass'; f.frequency.value = 1300; f.Q.value = 1.4; g.gain.setValueAtTime(.001, t); g.gain.exponentialRampToValueAtTime(.16, t + .06); g.gain.exponentialRampToValueAtTime(.001, t + .65); o.connect(f); f.connect(g); g.connect(fx); o.start(t); wob.start(t); o.stop(t + .7); wob.stop(t + .7); } },
+  bark: () => { if (!live()) return; for (const d of [0, .18]) tone(520, ac.currentTime + d, .11, .16, 'square', fx, 260); },
   bird: () => live() && [0, .11, .24].forEach(d => tone(2200 + Math.random() * 900, ac.currentTime + d, .08, .035, 'sine', fx, 3200))
 };
 // Called every frame: the engine follows the car, and the goats have their say.
@@ -190,6 +191,7 @@ const A = {
   act: () => prompt_?.run(),
   leave: () => leave(),
   answer: d => answered(d.v),
+  chat: d => chat(d.k),
   view: () => nextView(),
   controls: () => { settings.wheel = !settings.wheel; saveSettings(); pedal = steer = 0; stick = { x: 0, y: 0 }; home(); },
   skip: () => { game.job = null; clearThieves(); game.wait = 1; close(); },
@@ -271,7 +273,7 @@ addEventListener('input', e => {
 });
 function showStory() {
   const fact = (v, t) => `<div><b>${v}</b><span>${t}</span></div>`, km = m => m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(1) + ' km', s = story;
-  sheet(`<h2>My story</h2><p class="muted">Playing since ${new Date(s.since).toLocaleDateString()}. This record is kept on this phone.</p><div class="facts">${fact(Math.round(s.seconds / 60) + ' min', 'time in the city')}${fact(s.jobs, 'jobs done')}${fact('KSh ' + s.earned.toLocaleString(), 'earned')}${fact('KSh ' + s.spent.toLocaleString(), 'spent')}${fact(km(s.walked), 'walked')}${fact(km(s.driven), 'driven and cycled')}${fact(km(s.flown), 'flown')}${fact(s.thieves, 'thieves stopped')}${fact((s.visited || []).length + ' of ' + LANDS.length, 'places visited')}${fact(s.crashes, 'crashes')}</div>
+  sheet(`<h2>My story</h2><p class="muted">Playing since ${new Date(s.since).toLocaleDateString()}. This record is kept on this phone.</p><div class="facts">${fact(Math.round(s.seconds / 60) + ' min', 'time in the city')}${fact(s.jobs, 'jobs done')}${fact('KSh ' + s.earned.toLocaleString(), 'earned')}${fact('KSh ' + s.spent.toLocaleString(), 'spent')}${fact(km(s.walked), 'walked')}${fact(km(s.driven), 'driven and cycled')}${fact(km(s.flown), 'flown')}${fact(s.thieves, 'thieves stopped')}${fact(s.talks || 0, 'conversations')}${fact((s.visited || []).length + ' of ' + LANDS.length, 'places visited')}${fact(s.crashes, 'crashes')}</div>
     <h3>What happened</h3>${s.log.map(e => `<div class="item">${esc(e.text)}<br><span class="muted">${new Date(e.t).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</span></div>`).join('') || '<p class="muted">Nothing yet. Go and play.</p>'}
     <div class="row"><button data-a="close">Close</button><button class="quiet" data-a="wipe">Clear my story</button></div>`);
 }

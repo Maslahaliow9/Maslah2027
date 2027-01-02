@@ -71,8 +71,8 @@ function paintSign(text, bg, fg) {
 
 /* ---------- collisions ---------- */
 let boxes = [], posts = [];
-const hitsWall = (x, z, r) => boxes.some(b => x > b.x0 - r && x < b.x1 + r && z > b.z0 - r && z < b.z1 + r);
-const hits = (x, z, r) => Math.abs(x) > EDGE || Math.abs(z) > EDGE || hitsWall(x, z, r) || posts.some(p => (x - p.x) ** 2 + (z - p.y) ** 2 < (r + p.r) ** 2);
+const hitsWall = (x, z, r, swimmer) => boxes.some(b => !(b.water && swimmer) && x > b.x0 - r && x < b.x1 + r && z > b.z0 - r && z < b.z1 + r);
+const hits = (x, z, r, swimmer) => Math.abs(x) > EDGE || Math.abs(z) > EDGE || hitsWall(x, z, r, swimmer) || posts.some(p => (x - p.x) ** 2 + (z - p.y) ** 2 < (r + p.r) ** 2);
 
 /* ---------- building the city ---------- */
 // Still things are collected by material and then joined, so the phone draws them quickly.
@@ -136,6 +136,9 @@ function building(kind, x, z, ry, seed) {
     solid(12, 6.5, 0, -2);
   } else if (kind === 'market') {
     for (let i = 0; i < 6; i++) { const dx = -4 + (i % 3) * 4, dz = -3 + Math.floor(i / 3) * 4; P(cyl, mat(0x777777), dx, 1.3, dz, .06, 2.6, .06); P(cone, mat([0xd93a3a, 0x1f6fb2, 0xf0b62e, 0x2f8f3e][i % 4], { side: THREE.DoubleSide }), dx, 2.8, dz, 1.7, .7, 1.7); S(mat(0x8a5a30), dx, .5, dz + .5, 2, 1, 1); for (let k = 0; k < 5; k++) P(ball, mat([0xe8832a, 0x6fae3c, 0xd93a3a, 0xf0c52e][(i + k) % 4]), dx - .7 + k * .35, 1.15, dz + .5, .2, .18, .2); solid(2, 1, dx, dz + .5); }
+  } else if (kind === 'myhome') {
+    wallBlock(...at(0, -2), ry, 10, 4, 6.5, facade('#f0e6d2', 4, 1, true, '#1d4e89'), facade('#f0e6d2', 3, 1, false)); P(gable, ROOFS[1], 0, 4, -2, 11, 2, 7.4); sign('MY HOME', '#1d4e89', '#ffffff', 3.4, 1.28, 4); solid(10, 6.5, 0, -2);
+    for (const dx of [-5.6, 5.6]) S(mat(0xb08a63), dx, .6, .5, .25, 1.2, 7);
   } else if (kind === 'showroom') {
     wallBlock(...at(0, -2), ry, 11, 4.2, 6, facade('#2a2f3a', 5, 1, true, '#9fd3ff'), facade('#2a2f3a', 3, 1, false)); S(mat(0xd8232a), 0, 4.35, -2, 11.4, .3, 6.4); sign('MASLAH MOTORS', '#d8232a', '#ffffff', 3.6, 1.08, 7); solid(11, 6, 0, -2);
   } else if (kind === 'carwash') {
@@ -147,7 +150,7 @@ function building(kind, x, z, ry, seed) {
     sign(['SAFARI HOTEL', 'TAKABA TRADERS', 'CYBER CAFE', 'TAILOR', 'MILK AND TEA'][seed % 5], ['#0f5132', '#7a1f1f', '#1b3a6b', '#4a2a6b'][seed % 4], '#ffe9a8', 2.9, 2.08, 6); solid(9, 6, 0, -1);
   }
 }
-const LANDMARKS = [{ name: 'mosque', label: 'Mosque', x: -30, y: -47, ry: Math.PI }, { name: 'showroom', label: 'Car showroom', x: -30, y: 47, ry: 0 }, { name: 'carwash', label: 'Car wash', x: 47, y: 30, ry: Math.PI / 2 }, { name: 'learn', label: 'School', x: -47, y: -30, ry: -Math.PI / 2 }, { name: 'helipad', label: 'Helicopter', x: 13, y: 30, ry: -Math.PI / 2 }, { name: 'market', label: 'Market', x: 30, y: 47, ry: 0 }, { name: 'hospital', label: 'Hospital', x: 47, y: -30, ry: Math.PI / 2 }];
+const LANDMARKS = [{ name: 'myhome', label: 'My home', x: -13, y: 30, ry: Math.PI / 2 }, { name: 'mosque', label: 'Mosque', x: -30, y: -47, ry: Math.PI }, { name: 'showroom', label: 'Car showroom', x: -30, y: 47, ry: 0 }, { name: 'carwash', label: 'Car wash', x: 47, y: 30, ry: Math.PI / 2 }, { name: 'learn', label: 'School', x: -47, y: -30, ry: -Math.PI / 2 }, { name: 'helipad', label: 'Helicopter', x: 13, y: 30, ry: -Math.PI / 2 }, { name: 'market', label: 'Market', x: 30, y: 47, ry: 0 }, { name: 'hospital', label: 'Hospital', x: 47, y: -30, ry: Math.PI / 2 }];
 // Every block has a building plot facing each of its four streets. The middle of town fills first.
 const LOTS = [];
 for (const bx of [-90, -30, 30, 90]) for (const bz of [-90, -30, 30, 90]) LOTS.push({ x: bx, y: bz + 17, ry: 0 }, { x: bx, y: bz - 17, ry: Math.PI }, { x: bx + 17, y: bz, ry: Math.PI / 2 }, { x: bx - 17, y: bz, ry: -Math.PI / 2 });
@@ -300,6 +303,7 @@ const folk = Array.from({ length: 22 }, (_, i) => {
 function walkFolk(dt) {
   for (const p of folk) {
     p.h.root.visible = Math.hypot(p.x - cam.position.x, p.y - cam.position.z) < 75;
+    if (feel(p, dt)) continue;
     let tx, ty, v;
     if (p.scared > 0) { p.scared -= dt; const d = Math.hypot(p.x - p.fx, p.y - p.fy) || 1; tx = p.x + (p.x - p.fx) / d; ty = p.y + (p.y - p.fy) / d; v = 4.2; }
     else { [tx, ty] = p.path[p.next]; v = p.speed; if (Math.hypot(tx - p.x, ty - p.y) < .4) p.next = (p.next + p.dir + 4) % 4; }
@@ -437,14 +441,14 @@ function drive(dt) {
   return turn;
 }
 function walk(dt) {
-  if (praying) return;
+  if (praying || acting) return;
   let x = stick.x, y = stick.y, run = Math.hypot(x, y) > .92;
   if (!x && !y && goal) { const d = Math.hypot(goal.x - hero.x, goal.y - hero.y); if (d < .4) goal = null; else { const dir = Math.atan2(goal.x - hero.x, -(goal.y - hero.y)) - camYaw; x = Math.sin(dir); y = -Math.cos(dir); run = false; } }
   const m = Math.min(1, Math.hypot(x, y)); if (m < .12) return;
   // the stick is read from the camera's point of view, so pulling down walks towards you and shows your face
   yaw = camYaw + Math.atan2(x, -y);
-  const v = (run ? 5.2 : 2.2 * Math.max(.5, m)) * dt, nx = hero.x + Math.sin(yaw) * v, ny = hero.y - Math.cos(yaw) * v;
-  const blocked = (px, py) => room ? roomHits(px, py, .35) : hits(px, py, .35) || (Math.hypot(px - car.x, py - car.y) < 1.5) || folk.some(p => p.scared <= 0 && Math.hypot(px - p.x, py - p.y) < .55) || traffic.some(t => Math.hypot(px - t.x, py - t.y) < 1.5);
+  const v = (swimming ? .45 : 1) * (run ? 5.2 + Math.min(1.5, (story.fitness || 0) * .1) : 2.2 * Math.max(.5, m)) * dt, nx = hero.x + Math.sin(yaw) * v, ny = hero.y - Math.cos(yaw) * v;
+  const blocked = (px, py) => room ? roomHits(px, py, .35) : hits(px, py, .35, true) || (Math.hypot(px - car.x, py - car.y) < 1.5) || folk.some(p => p.scared <= 0 && Math.hypot(px - p.x, py - p.y) < .55) || traffic.some(t => Math.hypot(px - t.x, py - t.y) < 1.5);
   const stuck = blocked(hero.x, hero.y), mx = stuck || !blocked(nx, hero.y), my = stuck || !blocked(hero.x, ny);
   if (mx) hero.x = nx; if (my) hero.y = ny;
   if (mx || my) story.walked += v;
@@ -478,7 +482,7 @@ function aim(dt) {
   const pitch = driving && view === 2 ? 1.25 : camPitch, dist0 = driving && view === 2 ? 30 : camDist, height = driving ? 1.3 : 1.45;
   let dist = dist0;
   // move in closer rather than look through a wall
-  while (dist > 1.8 && [.5, .75, 1].some(k => { const d = dist * Math.cos(pitch) * k; return lift + height + Math.sin(pitch) * dist * k < 7 && hitsWall(t.x - Math.sin(camYaw) * d, t.y + Math.cos(camYaw) * d, .3); })) dist -= .4;
+  while (dist > 1.8 && [.5, .75, 1].some(k => { const d = dist * Math.cos(pitch) * k; return lift + height + Math.sin(pitch) * dist * k < 7 && hitsWall(t.x - Math.sin(camYaw) * d, t.y + Math.cos(camYaw) * d, .3, true); })) dist -= .4;
   const flatD = dist * Math.cos(pitch), want = new THREE.Vector3(t.x - Math.sin(camYaw) * flatD, Math.max(.4, lift + height + Math.sin(pitch) * dist), t.y + Math.cos(camYaw) * flatD);
   eye.lerp(want, Math.min(1, dt * 12)); cam.position.copy(eye);
   if (shake > 0) cam.position.add(new THREE.Vector3((Math.random() - .5) * shake * .5, (Math.random() - .5) * shake * .5, 0));
@@ -526,7 +530,7 @@ function update(dt, now) {
   const onBike = driving && vehicle === 'bike'; if (onBike) for (const w of myBike.wheels) w.rotation.x += speed * dt / .36;
   me.root.visible = !(driving && vehicle !== 'bike');
   if (onBike) { place(me, bike.x - Math.sin(bike.a) * .22, bike.y + Math.cos(bike.a) * .22, Math.PI - bike.a); hero.step += speed * dt * 2.2; pose(me, { sit: .85, amount: .7, phase: hero.step }); me.root.position.y = .06; }
-  else if (!praying) { place(me, hero.x, hero.y, hero.face); me.root.position.y = 0; const s = game.swing, k = s ? Math.sin((1 - s.t / .25) * Math.PI) : 0; pose(me, { amount: walking, phase: hero.step, punch: s && !s.kick ? k : 0, kick: s?.kick ? k : 0 }); }
+  else if (!praying && !acting && !swimming) { place(me, hero.x, hero.y, hero.face); me.root.position.y = 0; const s = game.swing, k = s ? Math.sin((1 - s.t / .25) * Math.PI) : 0; pose(me, { amount: walking, phase: hero.step, punch: s && !s.kick ? k : 0, kick: s?.kick ? k : 0 }); }
   memoryPhotos();
   placesUpdate(dt);
   weather(dt);
@@ -546,7 +550,7 @@ function frame(now) {
       for (const b of [...built().map(b => ({ x: b.x, y: b.y, t: b.m.title })), ...LANDMARKS.map(l => ({ x: l.x, y: l.y, t: l.label }))]) { const p = project(b.x, 7.5, b.y); if (p && p[2] < 55) { const label = b.t.length > 24 ? b.t.slice(0, 23) + '…' : b.t; o2.strokeStyle = '#1a1020cc'; o2.strokeText(label, p[0], p[1]); o2.fillStyle = '#fff'; o2.fillText(label, p[0], p[1]); } }
       for (const p of folk) if (p.scared > 2.4) { const s = project(p.x, 2.2, p.y); if (s && s[2] < 30) { o2.strokeStyle = '#1a1020'; o2.strokeText('Aaah!', s[0], s[1]); o2.fillStyle = '#ffd34d'; o2.fillText('Aaah!', s[0], s[1]); } }
     }
-    gameHUD();
+    gameHUD(); if (!room) drawBubbles();
     if (settings.showFps) { o2.font = '700 12px monospace'; o2.textAlign = 'left'; o2.fillStyle = '#7dff9a'; o2.fillText(fpsNow + ' FPS', 12, H - 6); }
   }
   requestAnimationFrame(frame);

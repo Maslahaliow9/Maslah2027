@@ -14,10 +14,10 @@ function pay(price, what) {
 }
 
 /* ---------- inside buildings ---------- */
-const NAMES = { mosque: 'the mosque', family: 'the house', shop: 'the shop', work: 'the duka', hospital: 'the hospital', learn: 'the school', showroom: 'the car showroom' };
+const NAMES = { myhome: 'your home', mosque: 'the mosque', family: 'the house', shop: 'the shop', work: 'the duka', hospital: 'the hospital', learn: 'the school', showroom: 'the car showroom' };
 const rooms = {};
 function makeRoom(type, index) {
-  const size = { mosque: [14, 14], showroom: [16, 12], hospital: [10, 9], learn: [11, 10] }[type] || [9, 8], [w, d] = size;
+  const size = { myhome: [17, 13], mosque: [14, 14], showroom: [16, 12], hospital: [10, 9], learn: [11, 10] }[type] || [9, 8], [w, d] = size;
   const ox = 600 + index * 60, oz = 0, group = new THREE.Group(), solids = [], spots = [], people = [];
   scene.add(group);
   const add = (geo, material, x, y, z, sx = 1, sy = 1, sz = 1) => { const m = new THREE.Mesh(geo, material); m.position.set(ox + x, y, oz + z); m.scale.set(sx, sy, sz); m.receiveShadow = true; group.add(m); return m; };
@@ -35,7 +35,8 @@ function makeRoom(type, index) {
   const talk = (who_, lines) => { let i = 0; return () => { toast(`${who_}: ${lines[i++ % lines.length]}`); chime(1); }; };
   const counter = z => { box(0x6b4326, 0, .55, z, 3.4, 1.1, .7); solid(0, z, 3.4, .7); };
   const shelves = colours => { for (let r = 0; r < 3; r++) { box(0x4a2f1c, 0, .8 + r * .8, -d / 2 + .25, w - 1, .08, .45); for (let i = 0; i < 16; i++) box(colours[(i + r) % colours.length], -w / 2 + .9 + i * (w - 1.8) / 15, 1.02 + r * .8, -d / 2 + .25, .28, .36, .28); } };
-  if (type === 'mosque') {
+  if (type === 'myhome') buildHome({ add, box, solid, spot, person, ox, oz, w, d });
+  else if (type === 'mosque') {
     box(0x1f6b4a, 0, 1.5, -d / 2 + .1, 2.2, 3, .1); box(0xe4c37a, 0, 3.1, -d / 2 + .12, 2.5, .2, .1); box(0x8a5a30, 2.6, .5, -d / 2 + 1, 1, 1, .8); solid(2.6, -d / 2 + 1, 1, .8);
     for (const x of [-4.5, 4.5]) for (const z of [-2, 3]) { add(cyl, mat(0xffffff), x, 2, z, .25, 4, .25); solid(x, z, .5, .5); }
     for (const [x, z, n] of [[-1.6, -3, 2], [1.6, -3, 5], [-3.2, -.8, 2], [3.2, -.8, 4]]) person(LOOKS[n], x, z, Math.PI, { kneel: 1 });
@@ -43,7 +44,7 @@ function makeRoom(type, index) {
     const imam = person(LOOKS[2], -2.8, -d / 2 + 1.4, 0); imam.root.visible = true; spot(-2.8, -d / 2 + 2.2, 1.8, 'Greet the imam', talk('Imam', ['Peace be upon you. You are welcome here.', 'Be kind to your parents and your neighbours.', 'Keep your word, and help whoever needs it.']));
   } else if (type === 'shop' || type === 'work') {
     shelves([0xd93a3a, 0x1f6fb2, 0xf0b62e, 0x2f8f3e, 0xeeeeee]); counter(-d / 2 + 1.8); person(LOOKS[type === 'shop' ? 2 : 4], .4, -d / 2 + 1, 0);
-    spot(-.8, -d / 2 + 2.8, 1.7, 'Buy tea and mandazi, KSh 40', () => { if (pay(40, 'Bought tea and mandazi')) { game.hp = 100; toast('Shopkeeper: Enjoy. Your health is full.'); } });
+    spot(-.8, -d / 2 + 2.8, 1.7, 'Buy tea and mandazi, KSh 40', () => { if (pay(40, 'Bought tea and mandazi')) doing('eat'); });
     spot(1.6, -d / 2 + 2.8, 1.2, 'Talk to the owner', talk('Owner', ['Karibu! Business is good today.', 'Thieves have been seen near the airstrip. Be careful.', 'Save your money. The showroom has fine cars.']));
   } else if (type === 'family') {
     box(0x2f5d8a, -2.6, .4, -2.6, 2.6, .5, 1.2); box(0x2f5d8a, -2.6, .9, -3.15, 2.6, .8, .25); solid(-2.6, -2.7, 2.6, 1.3); box(0x8a5a30, 2.4, .45, -1.5, 1.4, .1, 1); solid(2.4, -1.5, 1.4, 1); box(0x8c2f3a, 0, .02, 0, 4, .03, 3);
@@ -69,7 +70,8 @@ function makeRoom(type, index) {
     });
     person(LOOKS[7], 6.5, 3, -2.4);
   }
-  const r = { type, group, solids, spots, people, x0: ox - w / 2, x1: ox + w / 2, z0: oz - d / 2, z1: oz + d / 2, ox, oz, d };
+  const pool_ = type === 'myhome' ? { x0: ox + 1.4, x1: ox + 7.8, z0: oz - 5.5, z1: oz + 2.5 } : null;
+  const r = { pool: pool_, type, group, solids, spots, people, x0: ox - w / 2, x1: ox + w / 2, z0: oz - d / 2, z1: oz + d / 2, ox, oz, d };
   r.spots.push({ x: ox, y: oz + d / 2 - .8, r: 1.4, label: 'Go out', run: () => leave() });
   return r;
 }
@@ -83,7 +85,7 @@ function enter(door) {
   eye.set(hero.x, 2.6, room.z1 - .4); note(`Went into ${NAMES[type]}`); home();
 }
 function leave() {
-  sfx.door(); const b = room.back; praying = null; room.group.visible = false; for (const p of room.people) p.root.visible = false; room = null;
+  sfx.door(); const b = room.back; praying = null; acting = null; room.group.visible = false; for (const p of room.people) p.root.visible = false; room = null;
   hero.x = b.x; hero.y = b.y; camYaw = b.camYaw + Math.PI; camDist = b.camDist; camPitch = b.camPitch; yaw = camYaw; hero.face = Math.PI - yaw; eye.set(b.x, 3, b.y); home();
 }
 
@@ -134,6 +136,7 @@ function board() { sfx.door(); driving = true; vehicle = 'heli'; view = 0; speed
 const near2 = (a, b, r) => Math.hypot(a.x - b.x, a.y - b.y) < r;
 function findPrompt() {
   if (praying) return null;
+  const social = lifePrompt(); if (social) return social;
   if (room) return room.spots.find(s => near2(hero, s, s.r)) || null;
   if (driving) {
     const wash = LANDMARKS.find(l => l.name === 'carwash');
@@ -142,7 +145,7 @@ function findPrompt() {
   }
   if (near2(hero, heli, 4.5) && heli.alt < .5) return { label: 'Fly the helicopter', run: board };
   const market = LANDMARKS.find(l => l.name === 'market');
-  if (near2(hero, front(market), 5)) return { label: 'Buy fruit, KSh 20', run: () => { if (pay(20, 'Bought fruit at the market')) { game.hp = Math.min(100, game.hp + 30); toast('Seller: Sweet mangoes, my friend.'); } } };
+  if (near2(hero, front(market), 5)) return { label: 'Buy fruit, KSh 20', run: () => { if (pay(20, 'Bought fruit at the market')) doing('eat'); } };
   const door = doors.find(d => near2(hero, d, 3.6));
   return door ? { label: `Go into ${NAMES[door.type]}`, run: () => enter(door) } : null;
 }
@@ -165,6 +168,7 @@ function placesUpdate(dt) {
     musicBus?.gain.setValueAtTime(0, ac.currentTime);
     if (t > 18) { praying = null; toast('May your prayer be accepted.'); }
   }
+  lifeUpdate(dt);
   const p = playing && !film ? findPrompt() : null, b = document.querySelector('#act');
   prompt_ = p; if (b) { b.hidden = !p; if (p && b.textContent !== p.label) b.textContent = p.label; }
 }

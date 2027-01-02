@@ -117,13 +117,14 @@ const copter = new THREE.Group(), rotor = new THREE.Group(), tailRotor = new THR
 let chopT = 0;
 function fly(dt) {
   const gas = -stick.y, turn = stick.x;
-  heli.alt = Math.max(0, Math.min(70, heli.alt + pedal * 9 * dt));
+  heli.alt = Math.max(0, Math.min(120, heli.alt + pedal * 9 * dt));
   const want = heli.alt > .6 ? gas * 28 : 0; speed += (want - speed) * Math.min(1, dt * 1.2);
   if (heli.alt > .6) heli.a += turn * dt * 1.5;
   const nx = heli.x + Math.sin(heli.a) * speed * dt, ny = heli.y - Math.cos(heli.a) * speed * dt;
   // high enough to clear the roofs, or blocked by them
-  if (heli.alt > 15 || !hits(nx, ny, 2)) { heli.x = Math.max(-EDGE, Math.min(EDGE, nx)); heli.y = Math.max(-EDGE, Math.min(EDGE, ny)); story.flown += Math.abs(speed) * dt; } else speed = 0;
-  if (pedal < 0 && heli.alt < 15 && hitsWall(heli.x, heli.y, 1.5)) heli.alt = 15;
+  const tall = (x, y) => boxes.some(b => heli.alt < (b.h || 13) && x > b.x0 - 2 && x < b.x1 + 2 && y > b.z0 - 2 && y < b.z1 + 2);
+  if (!tall(nx, ny) || tall(heli.x, heli.y)) { heli.x = Math.max(-EDGE, Math.min(EDGE, nx)); heli.y = Math.max(-EDGE, Math.min(EDGE, ny)); story.flown += Math.abs(speed) * dt; } else speed = 0;
+  if (pedal < 0) { const roof = Math.max(0, ...boxes.filter(b => heli.x > b.x0 - 1.5 && heli.x < b.x1 + 1.5 && heli.y > b.z0 - 1.5 && heli.y < b.z1 + 1.5).map(b => b.h || 13)); if (roof > 2 && heli.alt < roof) heli.alt = roof; }
   yaw = heli.a; hero.x = heli.x; hero.y = heli.y;
   return turn;
 }

@@ -4,6 +4,8 @@ A free 3D game that runs in the browser, played sideways on a phone. Walk, drive
 
 On a keyboard: arrows move, J punches, K kicks. Drag to turn the camera.
 
+Twenty places to travel to (fly from the Travel map, or drive off the east or west end of any road): the home town, villages, the beach, the dunes, Dubai, Paris, London, New York, Rome and more.
+
 The 3D engine is [three.js](https://threejs.org) (MIT licence, in `public/lib`).
 
 ## Your 2027 moments

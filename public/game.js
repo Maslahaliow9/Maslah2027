@@ -7,6 +7,8 @@ const keep = () => { try { localStorage.setItem('maslahcity', JSON.stringify({ c
 const PLACES = [
   { name: 'Stadium', x: 30, y: 128, fight: { x: 30, y: 156 } }, { name: 'Lake', x: -90, y: 128, fight: { x: -90, y: 140 } }, { name: 'Airstrip', x: 30, y: -128, fight: { x: 30, y: -150 } },
   { name: 'Market', x: 30, y: 57.5 }, { name: 'Hospital', x: 57.5, y: -30 }, { name: 'East road', x: 120, y: 0 }, { name: 'West road', x: -120, y: -60 }];
+// outside the home town there is no stadium, lake or airstrip
+const places = () => land.home ? PLACES : [{ name: 'north end of town', x: 30, y: -128, fight: { x: 30, y: -140 } }, ...PLACES.slice(3)];
 const pick = list => list[Math.floor(Math.random() * list.length)];
 const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const announce = text => { game.banner = text; game.bannerT = 3; };
@@ -15,9 +17,9 @@ function clearThieves() { for (const e of game.thieves) scene.remove(e.h.root); 
 function newJob() {
   const type = ['delivery', 'thieves', 'race'][(game.level - 1) % 3], from = who();
   clearThieves();
-  if (type === 'delivery') { const to = pick(PLACES.filter(p => gap(p, from) > 60)); game.job = { type, x: to.x, y: to.y, time: gap(to, from) / 3.5 + 35, pay: 200 + game.level * 20, text: `Take the parcel to the ${to.name}` }; }
+  if (type === 'delivery') { const to = pick(places().filter(p => gap(p, from) > 60)); game.job = { type, x: to.x, y: to.y, time: gap(to, from) / 3.5 + 35, pay: 200 + game.level * 20, text: `Take the parcel to the ${to.name}` }; }
   if (type === 'thieves') {
-    const to = pick(PLACES.filter(p => p.fight)), n = Math.min(2 + Math.floor(game.level / 3), 5);
+    const to = pick(places().filter(p => p.fight)), n = Math.min(2 + Math.floor(game.level / 3), 5);
     game.thieves = Array.from({ length: n }, (_, i) => { const look = thiefLooks++; return { h: human({ skin: look, top: [0x2b2b30, 0x4a1f1f, 0x222b20][look % 3], legs: 0x17171b, hat: 0x8a1c1c, beard: look % 2 === 0, height: 1.02 }), x: to.fight.x + (i - (n - 1) / 2) * 2.4, y: to.fight.y + (i % 2) * 2, hp: 55 + game.level * 4, max: 55 + game.level * 4, wait: 1, down: 0, lunge: 0, phase: i, face: 0, moving: false }; });
     game.job = { type, x: to.fight.x, y: to.fight.y, pay: 300 + game.level * 30, text: `Thieves are at the ${to.name}. Stop them` };
   }
@@ -93,7 +95,8 @@ function gameHUD() {
   const at = who(), R = Math.min(54, H * .15), cx = W - R - 12, cy = R + 12, k = R / 75;
   o2.save(); o2.beginPath(); o2.arc(cx, cy, R, 0, 7); o2.fillStyle = '#1a1020cc'; o2.fill(); o2.clip(); o2.translate(cx, cy); o2.rotate(-camYaw); o2.scale(k, k); o2.translate(-at.x, -at.y);
   o2.fillStyle = '#6b6f78'; for (const r of ROADS) { o2.fillRect(-EDGE, r - HALF, EDGE * 2, HALF * 2); o2.fillRect(r - HALF, -EDGE, HALF * 2, EDGE * 2); }
-  o2.fillStyle = '#2f8f3e'; o2.fillRect(8, 144, 44, 28); o2.fillStyle = '#e3b019'; o2.fillRect(heli.x - 5, heli.y - 5, 10, 10); o2.fillStyle = '#3489c0'; o2.fillRect(-111, 144, 42, 28);
+  if (land.sea) { o2.fillStyle = '#3489c0'; o2.fillRect(-EDGE, 129, EDGE * 2, 80); }
+  if (land.home) { o2.fillStyle = '#2f8f3e'; o2.fillRect(8, 144, 44, 28); } o2.fillStyle = '#e3b019'; o2.fillRect(heli.x - 5, heli.y - 5, 10, 10); if (land.home) { o2.fillStyle = '#3489c0'; o2.fillRect(-111, 144, 42, 28); }
   o2.fillStyle = '#ff4a3d'; for (const e of game.thieves) { o2.beginPath(); o2.arc(e.x, e.y, 3, 0, 7); o2.fill(); }
   o2.restore();
   const j = game.job; if (j) { const a = Math.atan2(j.x - at.x, -(j.y - at.y)) - camYaw, d = Math.min(R - 5, gap(at, j) * k); o2.fillStyle = '#ffd34d'; o2.beginPath(); o2.arc(cx + Math.sin(a) * d, cy - Math.cos(a) * d, 5, 0, 7); o2.fill(); }

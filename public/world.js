@@ -15,7 +15,7 @@ renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(60, 2, .1, 600);
 const dark0 = night(), SKY = dark0 ? 0x34407a : 0x9fd0f5;
 scene.background = new THREE.Color(SKY); scene.fog = new THREE.Fog(SKY, 70, 260);
-scene.add(new THREE.HemisphereLight(dark0 ? 0xaebcff : 0xdfeeff, 0x8a6a48, dark0 ? 1.55 : 1.5));
+const hemi = new THREE.HemisphereLight(dark0 ? 0xaebcff : 0xdfeeff, 0x8a6a48, dark0 ? 1.55 : 1.5); scene.add(hemi);
 const sun = new THREE.DirectionalLight(dark0 ? 0xffc9a0 : 0xfff0d8, dark0 ? 1.1 : 2.2);
 sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -35, right: 35, top: 35, bottom: -35, far: 140 }); sun.shadow.bias = -.002;
 scene.add(sun, sun.target);
@@ -56,12 +56,16 @@ function facade(colour, cols, floors, door, trim = '#3d5a78') {
       x.fillStyle = '#efe9dc'; x.fillRect(wx - 4, wy - 4, ww + 8, 54); x.fillStyle = '#27435c'; x.fillRect(wx, wy, ww, 46); x.fillStyle = 'rgba(255,255,255,.22)'; x.fillRect(wx + 3, wy + 3, ww / 3, 40); x.fillStyle = trim; x.fillRect(wx + ww / 2 - 2, wy, 4, 46); x.fillRect(wx, wy + 21, ww, 4);
     }
   })));
-    if (dark0) { const m = walls.get(key); m.emissive.set(0xffffff); m.emissiveMap = painted(256, 128 * floors, (x, w, h) => { x.fillStyle = '#000'; x.fillRect(0, 0, w, h); x.fillStyle = '#b98b3a'; for (let f = 0; f < floors; f++) for (let c = 0; c < cols; c++) if (rnd(f * 7 + c + cols) > .35 && !(door && f === floors - 1 && c === Math.floor(cols / 2))) x.fillRect(c * w / cols + w / cols * .25, f * 128 + 34, w / cols * .5, 46); }); } }
+    { const m = walls.get(key); m.emissiveIntensity = isDark() || land.lit ? 1 : 0; m.emissive.set(0xffffff); m.emissiveMap = painted(256, 128 * floors, (x, w, h) => { x.fillStyle = '#000'; x.fillRect(0, 0, w, h); x.fillStyle = '#b98b3a'; for (let f = 0; f < floors; f++) for (let c = 0; c < cols; c++) if (rnd(f * 7 + c + cols) > .35 && !(door && f === floors - 1 && c === Math.floor(cols / 2))) x.fillRect(c * w / cols + w / cols * .25, f * 128 + 34, w / cols * .5, 46); }); } }
   return walls.get(key);
 }
 const IRON = c => textured(painted(128, 128, (x, w, h) => { x.fillStyle = c; x.fillRect(0, 0, w, h); for (let i = 0; i < w; i += 8) { x.fillStyle = 'rgba(0,0,0,.22)'; x.fillRect(i, 0, 3, h); x.fillStyle = 'rgba(255,255,255,.18)'; x.fillRect(i + 4, 0, 2, h); } for (let i = 0; i < 60; i++) { x.fillStyle = 'rgba(140,70,30,.25)'; x.fillRect(rnd(i) * w, rnd(i + 9) * h, 3, 9); } }, 3, 1));
 const ROOFS = [IRON('#b9bfc6'), IRON('#a4493c'), IRON('#5f7d93'), IRON('#8b9096')];
+const signs = new Map();
 function signBoard(text, bg, fg) {
+  const key = text + bg + fg; if (!signs.has(key)) signs.set(key, paintSign(text, bg, fg)); return signs.get(key);
+}
+function paintSign(text, bg, fg) {
   return new THREE.MeshBasicMaterial({ map: painted(512, 96, (x, w, h) => { x.fillStyle = bg; x.fillRect(0, 0, w, h); x.fillStyle = fg; x.textAlign = 'center'; x.textBaseline = 'middle'; let s = 60; do x.font = `700 ${s--}px sans-serif`; while (x.measureText(text).width > w - 30); x.fillText(text, w / 2, h / 2 + 3); }) });
 }
 
@@ -149,7 +153,7 @@ const LOTS = [];
 for (const bx of [-90, -30, 30, 90]) for (const bz of [-90, -30, 30, 90]) LOTS.push({ x: bx, y: bz + 17, ry: 0 }, { x: bx, y: bz - 17, ry: Math.PI }, { x: bx + 17, y: bz, ry: Math.PI / 2 }, { x: bx - 17, y: bz, ry: -Math.PI / 2 });
 LOTS.sort((a, b) => Math.hypot(a.x - 3, a.y - 10) - Math.hypot(b.x - 3, b.y - 10));
 const FREE = LOTS.filter(l => !LANDMARKS.some(m => Math.hypot(m.x - l.x, m.y - l.y) < 8));
-const built = () => memories.filter(m => m.kind !== 'dream').slice(0, FREE.length).map((m, i) => ({ m, ...FREE[i] }));
+const built = () => !land.home ? [] : memories.filter(m => m.kind !== 'dream').slice(0, FREE.length).map((m, i) => ({ m, ...FREE[i] }));
 const front = l => ({ x: l.x + Math.sin(l.ry) * 8.5, y: l.y + Math.cos(l.ry) * 8.5 });
 
 let city = null, cityKey = null, doors = [];
@@ -157,18 +161,23 @@ function rebuild() {
   if (city) { scene.remove(city); city.traverse(o => o.geometry?.dispose()); }
   city = new THREE.Group(); bag = new Map(); boxes = []; posts = []; doors = [];
   const door = (l, type) => { if (NAMES[type]) doors.push({ type, x: l.x + Math.sin(l.ry) * 5, y: l.y + Math.cos(l.ry) * 5 }); };
-  put(flat, SAND, 0, -.02, 0, 700, 1, 700);
-  const strip = (x, z, len, turn) => { const g = flat.clone(); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * len / 10); put(g, TAR, x, .02, z, HALF * 2, 1, len, turn); };
-  for (const r of ROADS) { strip(r, 0, EDGE * 2, 0); for (let i = -2; i < 2; i++) strip(i * 60 + 30, r, 50, Math.PI / 2); strip(-155, r, 60, Math.PI / 2); strip(155, r, 60, Math.PI / 2); for (const q of ROADS) put(flat, PLAIN, r, .035, q, HALF * 2, 1, HALF * 2); }
+  applyMood();
+  const groundMat = land.ground === 'sand' ? (land.sand ? mat(land.sand) : SAND) : (grounds[land.ground] ||= GROUNDS[land.ground]());
+  put(flat, groundMat, 0, -.02, land.sea ? -286 : 0, 700, 1, land.sea ? 828 : 700);
+  const strip = (x, z, len, turn) => { const g = flat.clone(); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * len / 10); put(g, land.road === 'dirt' ? mat(0xa9754a) : TAR, x, .02, z, HALF * 2, 1, len, turn); };
+  for (const r of ROADS) { if (land.sea) strip(r, -32, 316, 0); else strip(r, 0, EDGE * 2, 0); for (let i = -2; i < 2; i++) strip(i * 60 + 30, r, 50, Math.PI / 2); strip(-155, r, 60, Math.PI / 2); strip(155, r, 60, Math.PI / 2); for (const q of ROADS) put(flat, land.road === 'dirt' ? mat(0x9d6c45) : PLAIN, r, .035, q, HALF * 2, 1, HALF * 2); }
   for (const bx of [-90, -30, 30, 90]) for (const bz of [-90, -30, 30, 90]) for (const [dx, dz, w, d] of [[0, -23.5, 50, 3], [0, 23.5, 50, 3], [-23.5, 0, 3, 44], [23.5, 0, 3, 44]]) slab(PAVE, bx + dx, .05, bz + dz, w, .1, d);
   const mine = built(), taken = l => mine.find(b => b.x === l.x && b.y === l.y);
-  FREE.forEach((l, i) => { const b = taken(l); if (b) { if (b.m.kind === 'kind') { acacia(l.x, l.y, 1.5); acacia(l.x + 4, l.y + 2, .8); } else { building(b.m.kind, l.x, l.y, l.ry, i); door(l, b.m.kind); } } else if (i % 7 === 5) acacia(l.x, l.y, 1); else { const type = ['family', 'shop', 'family', 'work', 'family', 'shop'][i % 6]; building(type, l.x, l.y, l.ry, i + 1); door(l, type); } });
+  // big landmarks need their block to themselves
+  const cleared = l => !land.home && monuments[land.id] && l.y < -60 && l.y > -120 && Math.abs(l.x) < 60;
+  FREE.forEach((l, i) => { const b = taken(l); if (!b && cleared(l)) return; if (b) { if (b.m.kind === 'kind') { acacia(l.x, l.y, 1.5); acacia(l.x + 4, l.y + 2, .8); } else { building(b.m.kind, l.x, l.y, l.ry, i); door(l, b.m.kind); } } else if (i % 7 === 5) tree(l.x, l.y, 1); else { const type = land.style[i % 6]; if (type === 'none') tree(l.x + rnd(i) * 6 - 3, l.y, 1); else if (['family', 'shop', 'work'].includes(type)) { building(type, l.x, l.y, l.ry, i + 1); door(l, type); } else door(l, landBuilding(type, l.x, l.y, l.ry, i + 1)); } });
   for (const l of LANDMARKS) { building(l.name, l.x, l.y, l.ry, 0); door(l, l.name); }
-  for (const bx of [-90, -30, 30, 90]) for (const bz of [-90, -30, 30, 90]) acacia(bx + rnd(bx + bz) * 6 - 3, bz + rnd(bx - bz) * 6 - 3, .9 + rnd(bx * bz) * .5);
-  for (let i = 0; i < 110; i++) { const x = rnd(i + 5) * 370 - 185, z = rnd(i + 60) * 370 - 185; if (Math.max(Math.abs(x), Math.abs(z)) > 132 && ROADS.every(r => Math.abs(x - r) > 10 && Math.abs(z - r) > 10) && Math.hypot(x - 30, z - 158) > 30 && Math.hypot(x + 90, z - 158) > 32 && Math.abs(z + 158) > 16) acacia(x, z, .8 + rnd(i) * .7); }
+  for (const bx of [-90, -30, 30, 90]) for (const bz of [-90, -30, 30, 90]) if (!cleared({ x: bx, y: bz })) tree(bx + rnd(bx + bz) * 6 - 3, bz + rnd(bx - bz) * 6 - 3, .9 + rnd(bx * bz) * .5);
+  for (let i = 0; i < land.trees; i++) { const x = rnd(i + 5) * 370 - 185, z = rnd(i + 60) * 370 - 185; if ((land.sea && z > 122) || cleared({ x, y: z })) continue; if (Math.max(Math.abs(x), Math.abs(z)) > 132 && ROADS.every(r => Math.abs(x - r) > 10 && Math.abs(z - r) > 10) && Math.hypot(x - 30, z - 158) > 30 && Math.hypot(x + 90, z - 158) > 32 && Math.abs(z + 158) > 16) tree(x, z, .8 + rnd(i) * .7); }
   // street lamps
-  const glow = night() ? new THREE.MeshBasicMaterial({ color: 0xfff2b0 }) : mat(0xe8edf2);
+  const glow = isDark() ? new THREE.MeshBasicMaterial({ color: 0xfff2b0 }) : mat(0xe8edf2);
   for (const r of ROADS) for (let x = -150; x <= 150; x += 60) { put(cyl, mat(0x5a5f66), x + 12, 2.6, r - 6, .09, 5.2, .09); slab(mat(0x5a5f66), x + 12, 5.2, r - 5.4, .12, .1, 1.3); slab(glow, x + 12, 5.12, r - 4.8, .35, .1, .5); posts.push({ x: x + 12, y: r - 6, r: .2 }); }
+  if (land.home) {
   // stadium, lake and airstrip outside town
   put(flat, mat(0x2f8f3e), 30, .04, 158, 44, 1, 28);
   for (const [dx, dz, w, d] of [[0, -13, 42, .25], [0, 13, 42, .25], [-21, 0, .25, 26], [21, 0, .25, 26], [0, 0, .25, 26]]) put(flat, mat(0xffffff), 30 + dx, .06, 158 + dz, w, 1, d);
@@ -177,9 +186,9 @@ function rebuild() {
   put(cyl, mat(0xb08a63), -90, .03, 158, 23, .08, 16); put(cyl, mat(0x2f86bd), -90, .06, 158, 21, .1, 14.5); boxes.push({ x0: -108, x1: -72, z0: 148, z1: 168 });
   put(flat, PLAIN, 30, .045, -158, 130, 1, 13); for (let i = -60; i <= 60; i += 10) put(flat, mat(0xffffff), 30 + i, .06, -158, 4, 1, .4);
   put(cyl, mat(0xf2f2f2), -15, 1.6, -158, 1, 9, 1, 0, 0, Math.PI / 2); put(cone, mat(0xf2f2f2), -9.4, 1.6, -158, 1, 2.2, 1, 0, 0, -Math.PI / 2); slab(mat(0xd33a2c), -15, 2.2, -158, 2, .15, 13); slab(mat(0xd33a2c), -19, 2.8, -158, 1, 2, .2); boxes.push({ x0: -20, x1: -9, z0: -160, z1: -156 });
-  // hills far away
-  for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2; put(dome, mat(0x9a7a5c), Math.cos(a) * 310, -2, Math.sin(a) * 310, 60, 22 + rnd(i) * 22, 60); }
-  join(city); scene.add(city);
+  } else monuments[land.id]?.();
+  scenery(); roadSigns();
+  join(city); scene.add(city); dressTraffic();
 }
 
 /* ---------- people ---------- */
@@ -212,6 +221,8 @@ function human(o) {
   for (const s of [-1, 1]) part(head, G.ear, flesh, s * .132, 0, 0);
   if (o.scarf !== undefined) { part(head, G.scarf, mat(o.scarf, { side: THREE.DoubleSide }), 0, .005, -.004).scale.set(.98, 1.12, 1); part(chest, G.drape, mat(o.scarf, { side: THREE.DoubleSide }), 0, .52, -.01).scale.set(1.02, .4, .76); }
   else { part(head, G.hair, mat(o.hat ?? 0x15100d), 0, .018, -.008).scale.set(.97, 1.12, 1); }
+  const mouth = part(head, G.hand, mat(0x2a0c0a), 0, -.067, .124); mouth.visible = false; mouth.scale.set(.55, .5, .2);
+  const lids = [-1, 1].map(s => { const l = part(head, geoBox, flesh, s * .043, .019, .133); l.scale.set(.034, .018, .006); l.visible = false; return l; });
   const limbs = s => {
     const hip = joint(pelvis, s * .11, -.02); part(hip, G.thigh, legs, 0, -.2, 0); const knee = joint(hip, 0, -.42); part(knee, joints.knee, o.bare ? flesh : legs); part(knee, G.shin, o.bare ? flesh : legs, 0, -.21, 0); part(knee, G.foot, mat(0x2a1a12), 0, -.44, .06);
     const shoulder = joint(chest, s * (o.woman ? .19 : .21), .53); shoulder.rotation.z = s * .09; part(shoulder, joints.shoulder, top, -s * .015, -.01, 0); part(shoulder, G.upper, top, 0, -.14, 0); const elbow = joint(shoulder, 0, -.3); part(elbow, joints.elbow, o.sleeves ? top : flesh); part(elbow, G.fore, o.sleeves ? top : flesh, 0, -.13, 0); part(elbow, G.hand, flesh, 0, -.29, 0);
@@ -220,7 +231,7 @@ function human(o) {
   const L = limbs(-1), R = limbs(1);
   if (o.robe !== undefined) { const m = part(pelvis, G.drape, o.pattern ? checks(o.pattern) : mat(o.robe, { side: THREE.DoubleSide }), 0, -.4, 0); m.scale.set(.98, .9, .78); }
   root.scale.setScalar(o.height || 1); scene.add(root);
-  return { root, body, pelvis, chest, head, L, R, phase: rnd(o.skin * 7) * 6 };
+  return { root, body, pelvis, chest, head, L, R, mouth, lids, phase: rnd(o.skin * 7) * 6 };
 }
 // Poses a figure: walking or running legs and arms, punches, kicks, raised hands, sitting.
 function pose(h, { amount = 0, phase = 0, punch = 0, kick = 0, hands = 0, sit = 0, fallen = 0, kneel = 0, bow = 0, sujud = 0 }) {
@@ -237,6 +248,8 @@ function pose(h, { amount = 0, phase = 0, punch = 0, kick = 0, hands = 0, sit = 
   h.chest.rotation.x = a > 1 ? .22 : 0; h.chest.rotation.y = punch * .4;
   h.body.rotation.x = -fallen * Math.PI / 2; h.body.position.y = fallen * .18 + Math.abs(Math.sin(phase)) * .035 * a - sit * .06 - kneel * .72 - sit * .32;
   h.head.rotation.x = sujud * .3;
+  h.mouth.visible = hands > 0 || punch > .3; h.mouth.scale.y = hands ? .75 : .35;
+  const blink = (performance.now() / 1000 + h.phase) % 4 < .13 || fallen > .5; for (const l of h.lids) l.visible = blink;
   if (kneel || bow) { h.chest.rotation.x = bow * 1.45 + sujud * 1.55; for (const l of [h.L, h.R]) { l.hip.rotation.x = -kneel * 1.4; l.knee.rotation.x = kneel * 2.75; l.shoulder.rotation.x = -bow * 1.3 - kneel * .5 * (1 - sujud) - sujud * 2.5; l.elbow.rotation.x = -sujud * .5; } }
 }
 const place = (h, x, z, face) => { h.root.position.x = x; h.root.position.z = z; h.root.rotation.y = face; };
@@ -328,6 +341,7 @@ function makeCar(colour, inside = false) {
 const myCar = makeCar(0xc4202c, true), car = { x: -2.4, y: 9, a: 0 };
 const traffic = [0x1f6fb2, 0xf0b62e, 0xe9ecef, 0x2f8f3e, 0x5a3d8c].map((c, i) => ({ m: makeCar(c), road: ROADS[i], dir: i % 2 ? 1 : -1, along: -100 + i * 47, upright: i % 2 === 0, v: 7 + i }));
 function driveTraffic(dt) {
+  if (redBus.visible) { redBus.position.copy(traffic[0].m.g.position); redBus.rotation.y = traffic[0].m.g.rotation.y; }
   for (const t of traffic) {
     const lane = t.road + (t.upright ? -t.dir : t.dir) * 2.5, next = t.along + t.dir * t.v * dt;
     const where = a => t.upright ? { x: lane, y: a } : { x: a, y: lane };
@@ -456,7 +470,7 @@ function memoryPhotos() {
 const project = (x, y, z) => { const v = new THREE.Vector3(x, y, z), d = v.distanceTo(cam.position); v.project(cam); return v.z > 1 ? null : [(v.x + 1) * W / 2, (1 - v.y) * H / 2, d]; };
 let dialShown = -1;
 function update(dt, now) {
-  const key = memories.map(m => m.id).join(); if (key !== cityKey) { cityKey = key; rebuild(); }
+  const key = land.id + memories.map(m => m.id).join(); if (key !== cityKey) { cityKey = key; rebuild(); }
   screamT -= dt; walking = 0;
   let turn = 0;
   if (playing && !film) { if (driving) turn = drive(dt); else walk(dt); if (!room) gameUpdate(dt); else hud();
@@ -467,6 +481,8 @@ function update(dt, now) {
   }
   shake = Math.max(0, shake - dt * 2.5);
   walkFolk(dt); walkGoats(dt); driveTraffic(dt); gameActors(dt);
+  if (playing && !film && driving && vehicle !== 'heli' && Math.abs(hero.x) > 182) { const i = LANDS.indexOf(land); travel(LANDS[(i + (hero.x > 0 ? 1 : LANDS.length - 1)) % LANDS.length].id, true); }
+  goats.forEach(g => g.g.visible = !!(land.home || land.goats));
   myCar.g.position.set(car.x, 0, car.y); myCar.g.rotation.y = Math.PI - car.a;
   const inside = driving && vehicle === 'car' && view === 1; myCar.outer.visible = myCar.body.visible = !inside; myCar.seat.visible = inside; document.body.classList.toggle('seat', inside);
   if (driving && vehicle === 'car') {

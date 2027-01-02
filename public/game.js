@@ -51,8 +51,8 @@ function gameUpdate(dt) {
   if (!game.job) { if ((game.wait -= dt) <= 0) newJob(); hud(); return; }
   const j = game.job, at = who();
   if (j.time !== undefined && (j.time -= dt) <= 0) return finish(false, 'Too slow. Try the next job');
-  if (j.type === 'delivery' && gap(at, j) < 6) return finish(true);
-  if (j.type === 'race' && driving && gap(at, j) < 5) { chime(j.at); if (++j.at >= j.points.length) return finish(true); j.x = j.points[j.at].x; j.y = j.points[j.at].y; j.time += 8; }
+  if (j.type === 'delivery' && gap(at, j) < 6 && !(driving && vehicle === 'heli' && heli.alt > 3)) return finish(true);
+  if (j.type === 'race' && driving && vehicle !== 'heli' && gap(at, j) < 5) { chime(j.at); if (++j.at >= j.points.length) return finish(true); j.x = j.points[j.at].x; j.y = j.points[j.at].y; j.time += 8; }
   let close = false;
   for (const e of game.thieves) {
     if (e.down) continue;
@@ -63,7 +63,7 @@ function gameUpdate(dt) {
     else if (e.wait <= 0) { e.wait = 1.2; e.lunge = .25; game.hp -= Math.min(6 + game.level, 16); game.hurtT = .25; sfx.crash(.22); sfx.grunt(); navigator.vibrate?.(60); }
   }
   if (!close) game.hp = Math.min(100, game.hp + 4 * dt);
-  if (game.hp <= 0) { game.hp = 100; driving = false; hero.x = 3.5; hero.y = 14; yaw = camYaw = 0; finish(false, 'You were knocked out. Rest, then try again'); return home(); }
+  if (game.hp <= 0) { game.hp = 100; driving = false; note('Was knocked out by thieves'); hero.x = 3.5; hero.y = 14; yaw = camYaw = 0; finish(false, 'You were knocked out. Rest, then try again'); return home(); }
   if (j.type === 'thieves' && !game.thieves.length) finish(true);
   hud();
 }
@@ -71,7 +71,7 @@ function gameUpdate(dt) {
 const marker = new THREE.Group();
 { const gold = new THREE.MeshBasicMaterial({ color: 0xffd34d, transparent: true, opacity: .55 }); const post = new THREE.Mesh(new THREE.CylinderGeometry(.35, .35, 14, 12), gold); post.position.y = 7; const top = new THREE.Mesh(new THREE.OctahedronGeometry(1), new THREE.MeshBasicMaterial({ color: 0xffd34d })); top.position.y = 15; marker.add(post, top); scene.add(marker); }
 function gameActors(dt) {
-  const j = game.job; marker.visible = !!j && j.type !== 'thieves' && playing && !film; if (marker.visible) { marker.position.set(j.x, 0, j.y); marker.children[1].rotation.y += dt * 2; }
+  const j = game.job; marker.visible = !!j && !room && j.type !== 'thieves' && playing && !film; if (marker.visible) { marker.position.set(j.x, 0, j.y); marker.children[1].rotation.y += dt * 2; }
   for (const e of [...game.thieves]) {
     const at = who(); e.lunge = Math.max(0, e.lunge - dt);
     if (e.down) { e.down -= dt; pose(e.h, { fallen: Math.min(1, (2 - e.down) * 3), amount: 0 }); if (e.down <= 0) { scene.remove(e.h.root); game.thieves = game.thieves.filter(o => o !== e); } continue; }
@@ -81,19 +81,19 @@ function gameActors(dt) {
 }
 let shown = '';
 function hud() {
-  const j = game.job, text = j ? `${j.text} (${Math.round(gap(who(), j))} m${j.time !== undefined ? ', ' + Math.ceil(j.time) + ' s' : ''})` : 'Looking for your next job…';
+  const j = game.job, text = room ? `Inside ${NAMES[room.type]}` : j ? `${j.text} (${Math.round(gap(who(), j))} m${j.time !== undefined ? ', ' + Math.ceil(j.time) + ' s' : ''})` : 'Looking for your next job…';
   const key = [Math.ceil(game.hp), game.cash, game.level, text].join('|'), money = document.querySelector('#money'); if (key === shown || !money) return; shown = key;
   money.textContent = `KSh ${game.cash.toLocaleString()} · Level ${game.level}`; document.querySelector('#mission').textContent = text; document.querySelector('#hp').style.width = Math.max(0, game.hp) + '%';
 }
 function gameHUD() {
-  if (!playing || film) return;
+  if (!playing || film || room) return;
   if (game.hurtT > 0) { o2.fillStyle = 'rgba(210,30,30,.28)'; o2.fillRect(0, 0, W, H); }
   for (const e of game.thieves) { const p = !e.down && project(e.x, 2.2, e.y); if (p && p[2] < 35) { o2.fillStyle = '#1a1020'; o2.fillRect(p[0] - 25, p[1], 50, 7); o2.fillStyle = '#ff4a3d'; o2.fillRect(p[0] - 24, p[1] + 1, 48 * Math.max(0, e.hp) / e.max, 5); o2.font = '700 12px Karla,sans-serif'; o2.textAlign = 'center'; o2.lineWidth = 3; o2.strokeStyle = '#1a1020'; o2.strokeText('Thief', p[0], p[1] - 4); o2.fillStyle = '#ff8a7d'; o2.fillText('Thief', p[0], p[1] - 4); } }
   // round map, turned so that up is where the camera looks
   const at = who(), R = Math.min(54, H * .15), cx = W - R - 12, cy = R + 12, k = R / 75;
   o2.save(); o2.beginPath(); o2.arc(cx, cy, R, 0, 7); o2.fillStyle = '#1a1020cc'; o2.fill(); o2.clip(); o2.translate(cx, cy); o2.rotate(-camYaw); o2.scale(k, k); o2.translate(-at.x, -at.y);
   o2.fillStyle = '#6b6f78'; for (const r of ROADS) { o2.fillRect(-EDGE, r - HALF, EDGE * 2, HALF * 2); o2.fillRect(r - HALF, -EDGE, HALF * 2, EDGE * 2); }
-  o2.fillStyle = '#2f8f3e'; o2.fillRect(8, 144, 44, 28); o2.fillStyle = '#3489c0'; o2.fillRect(-111, 144, 42, 28);
+  o2.fillStyle = '#2f8f3e'; o2.fillRect(8, 144, 44, 28); o2.fillStyle = '#e3b019'; o2.fillRect(heli.x - 5, heli.y - 5, 10, 10); o2.fillStyle = '#3489c0'; o2.fillRect(-111, 144, 42, 28);
   o2.fillStyle = '#ff4a3d'; for (const e of game.thieves) { o2.beginPath(); o2.arc(e.x, e.y, 3, 0, 7); o2.fill(); }
   o2.restore();
   const j = game.job; if (j) { const a = Math.atan2(j.x - at.x, -(j.y - at.y)) - camYaw, d = Math.min(R - 5, gap(at, j) * k); o2.fillStyle = '#ffd34d'; o2.beginPath(); o2.arc(cx + Math.sin(a) * d, cy - Math.cos(a) * d, 5, 0, 7); o2.fill(); }

@@ -1,6 +1,6 @@
 # Maslah City
 
-A free 3D game that runs in the browser, played sideways on a phone. Walk, drive or cycle around the town, take delivery jobs, race and stop thieves. The car has a driver's seat view with a steering wheel and pedals. Money and level are saved on your device.
+A free 3D game that runs in the browser, played sideways on a phone. Walk, drive, cycle or fly around, take delivery jobs, race and stop thieves. Go inside the mosque, school, shops, homes, hospital and car showroom. The car has a driver's seat view with a steering wheel and pedals. Money and level are saved on your device.
 
 On a keyboard: arrows move, J punches, K kicks. Drag to turn the camera.
 

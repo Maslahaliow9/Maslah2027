@@ -108,12 +108,12 @@ function home() {
       <nav class="tiles">${tile('play', 'Play', 'Go into the city')}${tile('settings', 'Settings', 'Sound, graphics, controls')}${tile('story', 'My story', 'Everything you have done')}${tile('account', 'My account', user ? 'Moments and memories' : 'Sign in or join')}</nav></div>`;
     return;
   }
-  const pad = !driving || !settings.wheel;
+  const flying = driving && vehicle === 'heli', pad = flying || !driving || !settings.wheel;
   const left = pad ? '<div id="joy" aria-label="Move"><div id="knob"></div></div>' : '<div id="wheel" role="slider" aria-label="Steering wheel" aria-valuemin="-1" aria-valuemax="1" aria-valuenow="0" tabindex="0"><i></i><i></i><i></i><b></b></div>';
-  const rideButtons = driving ? `<button class="quiet" data-a="drive">Get out</button><button class="quiet" data-a="view">Camera</button><button class="quiet" data-a="controls">${settings.wheel ? 'Use pad' : 'Use wheel'}</button>${vehicle === 'car' ? '<button class="quiet" data-a="horn">Horn</button>' : ''}` : '<button class="quiet" data-a="drive">Drive car</button><button class="quiet" data-a="cycle">Ride bicycle</button>';
-  const right = driving ? (settings.wheel ? '<div class="pedals"><button class="pedal brake" data-pedal="-1">Brake</button><button class="pedal gas" data-pedal="1">Gas</button></div>' : '') : '<div class="fight"><button class="round" data-hit="kick">Kick</button><button class="round" data-hit="punch">Punch</button></div>';
+  const rideButtons = room ? '<button class="quiet" data-a="leave">Go out</button>' : flying ? '<button class="quiet" data-a="drive">Get out</button><button class="quiet" data-a="view">Camera</button>' : driving ? `<button class="quiet" data-a="drive">Get out</button><button class="quiet" data-a="view">Camera</button><button class="quiet" data-a="controls">${settings.wheel ? 'Use pad' : 'Use wheel'}</button>${vehicle === 'car' ? '<button class="quiet" data-a="horn">Horn</button>' : ''}` : '<button class="quiet" data-a="drive">Drive car</button><button class="quiet" data-a="cycle">Ride bicycle</button>';
+  const right = room ? '' : flying ? '<div class="pedals"><button class="pedal brake" data-pedal="-1">Down</button><button class="pedal gas" data-pedal="1">Up</button></div>' : driving ? (settings.wheel ? '<div class="pedals"><button class="pedal brake" data-pedal="-1">Brake</button><button class="pedal gas" data-pedal="1">Gas</button></div>' : '') : '<div class="fight"><button class="round" data-hit="kick">Kick</button><button class="round" data-hit="punch">Punch</button></div>';
   $('#ui').innerHTML = `<div class="stats"><h1>Maslah City</h1><p id="money"></p><div class="bar" aria-label="Health"><div id="hp"></div></div><p id="mission" role="status"></p></div><button id="menu" class="quiet" data-a="menu">Menu</button>
-  ${driving ? '<p id="speed">0 km/h</p>' : ''}<div class="left">${left}</div><div class="right"><button id="open" class="quiet" data-a="near" hidden></button><div class="rides">${rideButtons}</div>${right}</div>`;
+  ${driving ? '<p id="speed">0 km/h</p>' : ''}<div class="left">${left}</div><div class="right"><button id="act" data-a="act" hidden></button><button id="open" class="quiet" data-a="near" hidden></button><div class="rides">${rideButtons}</div>${right}</div>`;
   near = null; hud();
   document.querySelectorAll('[data-hit]').forEach(b => b.onpointerdown = e => { e.preventDefault(); startSound(); attack(b.dataset.hit); });
   const held = new Set();
@@ -194,13 +194,16 @@ const A = {
   close,
   start: () => { goWide(); $('#boot').classList.add('done'); document.body.classList.add('started'); chime(); },
   play: () => { goWide(); playing = true; story.log.length || note('Entered Maslah City for the first time'); home(); chime(); },
-  quit: () => { playing = false; driving = false; speed = 0; close(); home(); },
+  quit: () => { if (room) leave(); playing = false; driving = false; speed = 0; close(); home(); },
   settings: () => showSettings(),
   story: () => showStory(),
   account: () => accountMenu(),
   nosong: async () => { await songBox('readwrite', x => x.delete('song')); useSong(null); showSettings(); },
   wipe: (d, b) => { if (b.textContent !== 'Tap again to clear') return b.textContent = 'Tap again to clear'; story.log = []; for (const k of Object.keys(story)) if (typeof story[k] === 'number' && k !== 'since') story[k] = 0; saveStory(); showStory(); },
   cycle: () => toggleCar('bike'),
+  act: () => prompt_?.run(),
+  leave: () => leave(),
+  answer: d => answered(d.v),
   view: () => nextView(),
   controls: () => { settings.wheel = !settings.wheel; saveSettings(); pedal = steer = 0; stick = { x: 0, y: 0 }; home(); },
   skip: () => { game.job = null; clearThieves(); game.wait = 1; close(); },
@@ -243,7 +246,7 @@ const A = {
   star: async d => { await api('/admin/star', 'POST', { id: d.id, hidden: !!d.on }); await loadStars(); A.keeper(); },
   film: async () => {
     if (!memories.length) return toast('Save a moment first, then play your film.');
-    close(); $('#ui').innerHTML = '<div class="cap" id="cap" aria-live="polite"></div><div class="bottom"><button class="quiet" data-a="stop">Stop the film</button></div>';
+    close(); if (room) leave(); $('#ui').innerHTML = '<div class="cap" id="cap" aria-live="polite"></div><div class="bottom"><button class="quiet" data-a="stop">Stop the film</button></div>';
     const run = film = { at: { x: 0, y: 0 } }, wait = ms => new Promise(r => setTimeout(r, ms));
     const cap = t => { const c = $('#cap'); if (c) c.textContent = t; };
     cap('My year, 2027'); say('year'); await wait(3500);
@@ -294,7 +297,7 @@ const F = {
     const file = el.querySelector('[name=photo]').files[0];
     const { id } = await api('/memories', 'POST', { kind: d.kind, title: d.title, body: d.body, day: d.day, star: d.star === 'on', photo: file ? await shrink(file) : null, voice: clip });
     await load(); await loadStars(); close(); home(); 
-    const b = built().find(b => b.m.id === id); if (b) { driving = false; speed = 0; const f = front(b); hero.x = f.x; hero.y = f.y; camYaw = yaw = -b.ry; hero.face = Math.PI - yaw; camDist = 9; goal = null; home(); }
+    if (room) leave(); const b = built().find(b => b.m.id === id); if (b) { driving = false; speed = 0; const f = front(b); hero.x = f.x; hero.y = f.y; camYaw = yaw = -b.ry; hero.face = Math.PI - yaw; camDist = 9; goal = null; home(); }
     say(d.kind) || chime(); toast(d.kind === 'dream' ? 'A new star is shining.' : 'Your city has grown.');
   },
   bye: async d => { await api('/delete-account', 'POST', d); user = null; memories = []; close(); home(); toast('Your account is deleted.'); },

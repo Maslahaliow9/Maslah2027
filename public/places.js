@@ -3,7 +3,8 @@
 let room = null, prompt_ = null, praying = null, washT = 0;
 Object.assign(game, { cars: ['red'], paint: 'red' });
 try { const s = JSON.parse(localStorage.getItem('maslahgarage')); if (s) Object.assign(game, s); } catch {}
-const keepGarage = () => { try { localStorage.setItem('maslahgarage', JSON.stringify({ cars: game.cars, paint: game.paint })); } catch {} };
+if (game.outfit) wear(game.outfit);
+const keepGarage = () => { try { localStorage.setItem('maslahgarage', JSON.stringify({ cars: game.cars, paint: game.paint, outfit: game.outfit })); } catch {} };
 const CARS = { red: { name: 'Town car', price: 0, colour: 0xc4202c, top: 24 }, safari: { name: 'Safari cruiser', price: 1500, colour: 0x2f6b3c, top: 28 }, blue: { name: 'Blue sports car', price: 3000, colour: 0x1456d9, top: 34 }, gold: { name: 'Gold racer', price: 6000, colour: 0xd9a514, top: 40 } };
 const paintCar = () => { myCar.paint.color.setHex((CARS[game.paint] || CARS.red).colour); };
 const topSpeed = () => (CARS[game.paint] || CARS.red).top;
@@ -14,17 +15,17 @@ function pay(price, what) {
 }
 
 /* ---------- inside buildings ---------- */
-const NAMES = { myhome: 'your home', mosque: 'the mosque', family: 'the house', shop: 'the shop', work: 'the duka', hospital: 'the hospital', learn: 'the school', showroom: 'the car showroom' };
+const NAMES = { myhome: 'your home', mosque: 'the mosque', family: 'the house', ...Object.fromEntries(Object.entries(SHOP).map(([k, v]) => [k, v.name])), hospital: 'the hospital', learn: 'the school', showroom: 'the car showroom' };
 const rooms = {};
 function makeRoom(type, index) {
-  const size = { myhome: [17, 13], mosque: [14, 14], showroom: [16, 12], hospital: [10, 9], learn: [11, 10] }[type] || [9, 8], [w, d] = size;
+  const size = { myhome: [17, 13], mosque: [14, 14], showroom: [16, 12], hospital: [10, 9], learn: [11, 10] }[type] || SHOP[type]?.size || [9, 8], [w, d] = size;
   const ox = 600 + index * 60, oz = 0, group = new THREE.Group(), solids = [], spots = [], people = [];
   scene.add(group);
   const add = (geo, material, x, y, z, sx = 1, sy = 1, sz = 1) => { const m = new THREE.Mesh(geo, material); m.position.set(ox + x, y, oz + z); m.scale.set(sx, sy, sz); m.receiveShadow = true; group.add(m); return m; };
   const box = (colour, x, y, z, bw, bh, bd) => add(geoBox, typeof colour === 'object' ? colour : mat(colour), x, y, z, bw, bh, bd);
   const solid = (x, z, bw, bd) => solids.push({ x0: ox + x - bw / 2, x1: ox + x + bw / 2, z0: oz + z - bd / 2, z1: oz + z + bd / 2 });
-  const floor = { mosque: textured(painted(256, 256, (x, W2, H2) => { x.fillStyle = '#7c1f2b'; x.fillRect(0, 0, W2, H2); x.fillStyle = '#e4c37a'; x.fillRect(0, 0, W2, 14); x.fillStyle = '#5d121d'; for (let i = 16; i < W2; i += 64) x.fillRect(i, 40, 34, H2 - 70); }, 7, 7)), hospital: mat(0xdfe6ea), showroom: mat(0x9aa1ab) }[type] || textured(painted(128, 128, (x, W2, H2) => grain(x, W2, H2, '#a9825c', 700, .2), 4, 4));
-  const wall = mat({ mosque: 0xf4f0e2, hospital: 0xe8f1f4, learn: 0xefe3c4, showroom: 0x2a2f3a, shop: 0xdcc9a3, work: 0xcfae7c }[type] || 0xe3cfae, { side: THREE.DoubleSide });
+  const floor = { mosque: textured(painted(256, 256, (x, W2, H2) => { x.fillStyle = '#7c1f2b'; x.fillRect(0, 0, W2, H2); x.fillStyle = '#e4c37a'; x.fillRect(0, 0, W2, 14); x.fillStyle = '#5d121d'; for (let i = 16; i < W2; i += 64) x.fillRect(i, 40, 34, H2 - 70); }, 7, 7)), hospital: mat(0xdfe6ea), showroom: mat(0x9aa1ab) }[type] || textured(painted(128, 128, (x, W2, H2) => grain(x, W2, H2, SHOP[type]?.floor || '#a9825c', 700, .2), 4, 4));
+  const wall = mat({ mosque: 0xf4f0e2, hospital: 0xe8f1f4, learn: 0xefe3c4, showroom: 0x2a2f3a }[type] ?? SHOP[type]?.wall ?? 0xe3cfae, { side: THREE.DoubleSide });
   const plane = (pw, ph) => new THREE.PlaneGeometry(pw, ph);
   add(flat, floor, 0, 0, 0, w, 1, d);
   add(plane(w, 4), wall, 0, 2, -d / 2); add(plane(w, 4), wall, 0, 2, d / 2).rotation.y = Math.PI; add(plane(d, 4), wall, -w / 2, 2, 0).rotation.y = Math.PI / 2; add(plane(d, 4), wall, w / 2, 2, 0).rotation.y = -Math.PI / 2;
@@ -42,10 +43,8 @@ function makeRoom(type, index) {
     for (const [x, z, n] of [[-1.6, -3, 2], [1.6, -3, 5], [-3.2, -.8, 2], [3.2, -.8, 4]]) person(LOOKS[n], x, z, Math.PI, { kneel: 1 });
     spot(0, -.5, 3, 'Pray', () => { praying = { t: 0 }; note('Prayed in the mosque'); toast('Taking a quiet moment to pray.'); });
     const imam = person(LOOKS[2], -2.8, -d / 2 + 1.4, 0); imam.root.visible = true; spot(-2.8, -d / 2 + 2.2, 1.8, 'Greet the imam', talk('Imam', ['Peace be upon you. You are welcome here.', 'Be kind to your parents and your neighbours.', 'Keep your word, and help whoever needs it.']));
-  } else if (type === 'shop' || type === 'work') {
-    shelves([0xd93a3a, 0x1f6fb2, 0xf0b62e, 0x2f8f3e, 0xeeeeee]); counter(-d / 2 + 1.8); person(LOOKS[type === 'shop' ? 2 : 4], .4, -d / 2 + 1, 0);
-    spot(-.8, -d / 2 + 2.8, 1.7, 'Buy tea and mandazi, KSh 40', () => { if (pay(40, 'Bought tea and mandazi')) doing('eat'); });
-    spot(1.6, -d / 2 + 2.8, 1.2, 'Talk to the owner', talk('Owner', ['Karibu! Business is good today.', 'Thieves have been seen near the airstrip. Be careful.', 'Save your money. The showroom has fine cars.']));
+  } else if (SHOP[type]) {
+    makeShop(type, { add, box, solid, spot, person, talk, counter, shelves, ox, oz, w, d });
   } else if (type === 'family') {
     box(0x2f5d8a, -2.6, .4, -2.6, 2.6, .5, 1.2); box(0x2f5d8a, -2.6, .9, -3.15, 2.6, .8, .25); solid(-2.6, -2.7, 2.6, 1.3); box(0x8a5a30, 2.4, .45, -1.5, 1.4, .1, 1); solid(2.4, -1.5, 1.4, 1); box(0x8c2f3a, 0, .02, 0, 4, .03, 3);
     person(LOOKS[3], 2.4, -2.7, 0);

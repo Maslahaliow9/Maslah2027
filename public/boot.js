@@ -11,10 +11,33 @@ const note = text => { story.log.unshift({ t: Date.now(), text }); story.log.len
 story.visits++; saveStory();
 setInterval(() => { if (!document.hidden && document.body.classList.contains('playing')) { story.seconds += 5; saveStory(); } }, 5000);
 
+// On a phone the game is played as an installed app, not inside the browser.
+const phone = matchMedia('(pointer:coarse)').matches;
+const installed = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone === true;
+const gate = phone && !installed;
+document.body.classList.toggle('gate', gate);
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+  navigator.serviceWorker.ready.then(() => { document.querySelector('#saved').textContent = 'The game is saved on this phone.'; });
+}
+if (gate) {
+  const get = document.querySelector('#get'), how = document.querySelector('#how'), ua = navigator.userAgent;
+  let offer = null;
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); offer = e; get.hidden = false; how.textContent = 'Tap the button, then choose Install.'; });
+  addEventListener('appinstalled', () => { get.hidden = true; how.textContent = 'Installed. Now close this page and open Maslah City from your home screen. Give the phone a few seconds to add the icon.'; });
+  get.onclick = async () => { if (!offer) return; const e = offer; offer = null; get.hidden = true; e.prompt(); const r = await e.userChoice; if (r.outcome !== 'accepted') how.textContent = 'Not installed yet. Reload this page to try again.'; else how.textContent = 'Installing…'; };
+  setTimeout(() => {
+    if (offer || how.textContent !== 'Getting ready…') return;
+    how.textContent = /iPhone|iPad|iPod/.test(ua) ? 'In Safari, tap the Share button, then "Add to Home Screen".'
+      : /FBAN|FBAV|Instagram|TikTok|musical_ly|Snapchat|; wv\)/.test(ua) ? 'This app cannot install games. Open this link in Chrome.'
+      : 'Open the browser menu (⋮) and choose "Install app" or "Add to Home screen".';
+  }, 3500);
+}
+
 // The game is always drawn sideways. On a phone held upright the whole picture is turned, like other games.
 let turned = false, W = innerWidth, H = innerHeight;
 function orient() {
-  turned = innerHeight > innerWidth && matchMedia('(pointer:coarse)').matches;
+  turned = !gate && innerHeight > innerWidth && phone;
   W = turned ? innerHeight : innerWidth; H = turned ? innerWidth : innerHeight;
   const s = document.documentElement.style; s.setProperty('--w', W + 'px'); s.setProperty('--h', H + 'px');
   document.body.classList.toggle('turned', turned); document.body.classList.toggle('short', H < 430);

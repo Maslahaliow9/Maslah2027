@@ -71,7 +71,7 @@ function inWater() {
   if (room) { const p = room.pool; return !!p && hero.x > p.x0 && hero.x < p.x1 && hero.y > p.z0 && hero.y < p.z1; }
   return !!land.sea && hero.y > 130.5 && !onPier();
 }
-const DO = { lift: { time: 6, say: 'Lifting weights', done: 'You feel stronger.' }, run: { time: 7, say: 'Running', done: 'Good run. You are fitter.' }, eat: { time: 3.5, say: 'Eating', done: 'That was tasty.' }, sleep: { time: 5, say: 'Sleeping', done: 'You wake up fresh.' } };
+const DO = { lift: { time: 6, say: 'Lifting weights', done: 'You feel stronger.' }, run: { time: 7, say: 'Running', done: 'Good run. You are fitter.' }, eat: { time: 3.5, say: 'Eating', done: 'That was tasty.' }, sleep: { time: 5, say: 'Sleeping', done: 'You wake up fresh.' }, haircut: { time: 5, say: 'Having a haircut', done: 'Looking sharp.' } };
 function doing(kind, x, z, face) { acting = { kind, t: 0, x: x ?? hero.x, y: z ?? hero.y, face: face ?? hero.face }; goal = null; toast(DO[kind].say + '…'); }
 function finishDoing() {
   const kind = acting.kind; acting = null;
@@ -88,6 +88,7 @@ function lifeUpdate(dt) {
     if (a.kind === 'lift') { pose(me, {}); for (const l of [me.L, me.R]) { l.shoulder.rotation.x = -.2 - (beat + 1) * 1.35; l.elbow.rotation.x = -(1 - beat) * 1.1; } }
     if (a.kind === 'run') pose(me, { amount: 1.4, phase: a.t * 11 });
     if (a.kind === 'eat') { pose(me, {}); me.R.shoulder.rotation.x = -.7 - Math.max(0, beat) * .5; me.R.elbow.rotation.x = -1.4 - Math.max(0, beat) * .8; me.mouth.visible = beat > 0; }
+    if (a.kind === 'haircut') { pose(me, { sit: 1 }); me.head.rotation.x = Math.sin(a.t * 2) * .08; }
     if (a.kind === 'sleep') { pose(me, { fallen: 1 }); me.root.position.y = .65; }
     if (a.t > DO[a.kind].time) finishDoing();
   } else if (swimming) {

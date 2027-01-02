@@ -16,7 +16,7 @@ async function api(path, method = 'GET', body) {
 let toastT; const toast = m => { $('#toast').textContent = m; clearTimeout(toastT); toastT = setTimeout(() => $('#toast').textContent = '', 4000); };
 
 /* ---------- sound: everything is made in the browser, so nothing extra is downloaded ---------- */
-let ac, speaking, master, musicBus, fx, engine, ownSong = null;
+let loudness, ac, speaking, master, musicBus, fx, engine, ownSong = null;
 const NOTE = n => 220 * 2 ** (n / 12);
 function tone(freq, at, length, level, type = 'sine', out = fx, slide) {
   const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(freq, at); if (slide) o.frequency.exponentialRampToValueAtTime(slide, at + length);
@@ -31,13 +31,14 @@ function startSound() {
   if (ac) { if (ac.state === 'suspended' && !document.hidden) ac.resume(); return; }
   try {
     ac = new (window.AudioContext || window.webkitAudioContext)();
-    master = ac.createGain(); master.connect(ac.destination);
+    master = ac.createGain(); const boost = ac.createGain(), limit = ac.createDynamicsCompressor(); boost.gain.value = 3; limit.threshold.value = -10; limit.ratio.value = 12; limit.attack.value = .003; master.connect(boost); boost.connect(limit); limit.connect(ac.destination); loudness = limit;
     musicBus = ac.createGain(); musicBus.connect(master); fx = ac.createGain(); fx.connect(master); applySound();
     const o = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain(); o.type = 'sawtooth'; o.frequency.value = 45; f.type = 'lowpass'; f.frequency.value = 260; g.gain.value = 0; o.connect(f); f.connect(g); g.connect(fx); o.start(); engine = { o, f, g };
     setInterval(schedule, 150); schedule();
   } catch {}
 }
-addEventListener('pointerdown', startSound); addEventListener('keydown', startSound);
+// Phones only allow sound after a finger is lifted, so every part of a tap is listened to.
+for (const kind of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(kind, startSound, true);
 document.addEventListener('visibilitychange', () => { if (!ac) return; document.hidden ? ac.suspend() : ac.resume(); applySound(); });
 const live = () => ac && ac.state === 'running';
 const sfx = {
@@ -174,7 +175,6 @@ async function openMemory(id) {
 }
 let installer = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; if ($('#sheet').hidden && !film) home(); });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 const A = {
   close,
   map: () => showMap(),

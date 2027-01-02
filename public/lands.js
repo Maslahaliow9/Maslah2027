@@ -90,7 +90,7 @@ function landBuilding(kind, x, z, ry, seed) {
   const solid = (w, d, dx = 0, dz = 0, h = 8) => { const [px, pz] = at(dx, dz), side = Math.abs(s) > .5, a = (side ? d : w) / 2, b = (side ? w : d) / 2; block(px - a, pz - b, px + a, pz + b, h); };
   if (kind === 'tower') { const [px, pz] = at(0, -2), h = (land.low ? 10 : 18) + Math.floor(rnd(seed + land.id.length) * (land.low ? 14 : 34)); highRise(px, pz, 9, h, 8, TINTS[seed % TINTS.length]);
     if (land.id === 'newyork') for (let k = 0; k < 2; k++) P(new THREE.PlaneGeometry(1, 1), signBoard(['DREAM BIG', 'MASLAH COLA', 'FLY AIR MASLAH', 'NIGHT SHOW', 'BIG SALE', 'HELLO KENYA'][(seed + k * 3) % 6], ['#d8232a', '#6a2cd8', '#0a8fd0', '#e0a800'][(seed + k) % 4], '#ffffff'), 0, 6 + k * 6, 2.15, 8.4, 3.6, 1);
-    return 'shop'; }
+    const own = SHOPS[seed % SHOPS.length], [sx, sz] = at(0, 2.3); put(new THREE.PlaneGeometry(1, 1), signBoard(SHOP[own].sign, SHOP[own].bg, '#ffffff'), sx, 3.2, sz, 6, 1.12, 1, ry); return own; }
   if (kind === 'canal') { for (let i = -1; i <= 1; i++) { const [px, pz] = at(i * 3, -1), h = 8 + ((seed + i + 3) % 3) * 1.2, paint = ['#8c3b2e', '#c9a06a', '#e6ded0', '#5a6b7a', '#a4553a'][(seed + i + 5) % 5];
       wallBlock(px, pz, ry, 2.95, h, 6, facade(paint, 2, 3, i === 0, '#2c3a30'), facade(paint, 2, 3, false)); put(gable, IRON('#4a4a52'), px, h, pz, 3, 1.8, 6.2, ry); } solid(9, 6, 0, -1, 11); return 'family'; }
   if (kind === 'hut') { wallBlock(...at(0, -1), ry, 6, 2.6, 4.4, facade(['#e8dfc9', '#c98f62', '#b9cfd6'][seed % 3], 3, 1, true, '#5a3a22'), facade(['#e8dfc9', '#c98f62', '#b9cfd6'][seed % 3], 2, 1, false)); P(gable, ROOFS[seed % 4], 0, 2.6, -1, 7, 1.4, 5.2); solid(6, 4.4, 0, -1); return 'family'; }

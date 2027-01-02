@@ -115,9 +115,9 @@ function building(kind, x, z, ry, seed) {
     for (const dx of [-4.6, 4.6]) S(mat(0xb08a63), dx, .55, 3.4, 3.4, 1.1, .25);
   } else if (kind === 'work') {
     wallBlock(...at(0, -1.5), ry, 7, 3, 4.5, facade('#c9a06a', 3, 1, true, '#1f5c8a'), facade('#c9a06a', 2, 1, false)); S(ROOFS[seed % 4], 0, 3.1, -1.2, 7.8, .2, 5.6);
-    P(geoBox, mat(0xd8442f), 0, 2.75, 1.7, 7, .08, 2, 0, .28); sign(seed % 2 ? 'DUKA' : 'MASLAH SHOP', '#14529c', '#ffffff', 3.75, 1.15, 5);
+    P(geoBox, mat(0xd8442f), 0, 2.75, 1.7, 7, .08, 2, 0, .28); const own = seed % 2 ? 'work' : 'clothes'; sign(SHOP[own].sign, SHOP[own].bg, '#ffffff', 3.75, 1.15, 5);
     for (let i = 0; i < 9; i++) { const dx = -2.9 + i * .72; S(mat(0x8a5a30), dx, .45, 1.6, .6, .9, .8); P(ball, mat([0xe8832a, 0x6fae3c, 0xd93a3a, 0xf0c52e][i % 4]), dx, 1.02, 1.6, .28, .2, .28); }
-    solid(7, 5.4, 0, -.9);
+    solid(7, 5.4, 0, -.9); return own;
   } else if (kind === 'learn') {
     wallBlock(...at(0, -3), ry, 13, 3.4, 5, facade('#efe3c4', 7, 1, false, '#1d4e89'), facade('#efe3c4', 2, 1, false)); P(gable, IRON('#2f6a48'), 0, 3.4, -3, 14, 1.5, 6);
     for (const dx of [-2.6, 2.6]) S(mat(0xf3ead6), dx, 2, 3.4, .7, 4, .7);
@@ -147,7 +147,7 @@ function building(kind, x, z, ry, seed) {
     P(cyl, mat(0x44474f), 0, .05, 0, 5, .06, 5); for (const dx of [-1.2, 1.2]) S(mat(0xffffff), dx, .1, 0, .5, .04, 3); S(mat(0xffffff), 0, .1, 0, 2.4, .04, .5);
   } else if (kind === 'shop') {
     const floors = 2 + seed % 3; wallBlock(...at(0, -1), ry, 9, 3 * floors, 6, facade(paint, 4, floors, true), facade(paint, 3, floors, false)); S(mat(0x8d9298), 0, 3 * floors + .15, -1, 9.3, .3, 6.3);
-    sign(['SAFARI HOTEL', 'TAKABA TRADERS', 'CYBER CAFE', 'TAILOR', 'MILK AND TEA'][seed % 5], ['#0f5132', '#7a1f1f', '#1b3a6b', '#4a2a6b'][seed % 4], '#ffe9a8', 2.9, 2.08, 6); solid(9, 6, 0, -1);
+    const own = SHOPS[seed % SHOPS.length]; sign(SHOP[own].sign, SHOP[own].bg, '#ffe9a8', 2.9, 2.08, 6); solid(9, 6, 0, -1); return own;
   }
 }
 const LANDMARKS = [{ name: 'myhome', label: 'My home', x: -13, y: 30, ry: Math.PI / 2 }, { name: 'mosque', label: 'Mosque', x: -30, y: -47, ry: Math.PI }, { name: 'showroom', label: 'Car showroom', x: -30, y: 47, ry: 0 }, { name: 'carwash', label: 'Car wash', x: 47, y: 30, ry: Math.PI / 2 }, { name: 'learn', label: 'School', x: -47, y: -30, ry: -Math.PI / 2 }, { name: 'helipad', label: 'Helicopter', x: 13, y: 30, ry: -Math.PI / 2 }, { name: 'market', label: 'Market', x: 30, y: 47, ry: 0 }, { name: 'hospital', label: 'Hospital', x: 47, y: -30, ry: Math.PI / 2 }];
@@ -173,7 +173,7 @@ function rebuild() {
   const mine = built(), taken = l => mine.find(b => b.x === l.x && b.y === l.y);
   // big landmarks need their block to themselves
   const cleared = l => !land.home && monuments[land.id] && l.y < -60 && l.y > -120 && Math.abs(l.x) < 60;
-  FREE.forEach((l, i) => { const b = taken(l); if (!b && cleared(l)) return; if (b) { if (b.m.kind === 'kind') { acacia(l.x, l.y, 1.5); acacia(l.x + 4, l.y + 2, .8); } else { building(b.m.kind, l.x, l.y, l.ry, i); door(l, b.m.kind); } } else if (i % 7 === 5) tree(l.x, l.y, 1); else { const type = land.style[i % 6]; if (type === 'none') tree(l.x + rnd(i) * 6 - 3, l.y, 1); else if (['family', 'shop', 'work'].includes(type)) { building(type, l.x, l.y, l.ry, i + 1); door(l, type); } else door(l, landBuilding(type, l.x, l.y, l.ry, i + 1)); } });
+  FREE.forEach((l, i) => { const b = taken(l); if (!b && cleared(l)) return; if (b) { if (b.m.kind === 'kind') { acacia(l.x, l.y, 1.5); acacia(l.x + 4, l.y + 2, .8); } else { building(b.m.kind, l.x, l.y, l.ry, i); door(l, b.m.kind); } } else if (i % 7 === 5) tree(l.x, l.y, 1); else { const type = land.style[i % 6]; if (type === 'none') tree(l.x + rnd(i) * 6 - 3, l.y, 1); else if (['family', 'shop', 'work'].includes(type)) { door(l, building(type, l.x, l.y, l.ry, i + 1) || type); } else door(l, landBuilding(type, l.x, l.y, l.ry, i + 1)); } });
   for (const l of LANDMARKS) { building(l.name, l.x, l.y, l.ry, 0); door(l, l.name); }
   for (const bx of [-90, -30, 30, 90]) for (const bz of [-90, -30, 30, 90]) if (!cleared({ x: bx, y: bz })) tree(bx + rnd(bx + bz) * 6 - 3, bz + rnd(bx - bz) * 6 - 3, .9 + rnd(bx * bz) * .5);
   for (let i = 0; i < land.trees; i++) { const x = rnd(i + 5) * 370 - 185, z = rnd(i + 60) * 370 - 185; if ((land.sea && z > 122) || cleared({ x, y: z })) continue; if (Math.max(Math.abs(x), Math.abs(z)) > 132 && ROADS.every(r => Math.abs(x - r) > 10 && Math.abs(z - r) > 10) && Math.hypot(x - 30, z - 158) > 30 && Math.hypot(x + 90, z - 158) > 32 && Math.abs(z + 158) > 16) tree(x, z, .8 + rnd(i) * .7); }

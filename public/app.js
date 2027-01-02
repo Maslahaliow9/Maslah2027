@@ -89,7 +89,7 @@ function home() {
   if (!playing) {
     const tile = (a, title, sub) => `<button data-a="${a}">${title}<small>${sub}</small></button>`;
     $('#ui').innerHTML = `<div class="menu"><header><h1>Maslah City</h1><p>${user ? esc(user.name) : 'Guest'}<br>KSh ${game.cash.toLocaleString()} · Level ${game.level}</p></header>
-      <nav class="tiles">${tile('play', 'Play', 'Go into the city')}${tile('map', 'Travel', 'Twenty places')}${tile('settings', 'Settings', 'Sound and graphics')}${tile('story', 'My story', 'Everything you have done')}${tile('account', 'My account', user ? 'Moments and memories' : 'Sign in or join')}</nav></div>`;
+      <nav class="tiles">${tile('play', 'Play', 'Go into the city')}${tile('map', 'Travel', 'Twenty places')}${tile('settings', 'Settings', 'Sound and graphics')}${tile('story', 'My story', 'Everything you have done')}</nav></div>`;
     return;
   }
   const flying = driving && vehicle === 'heli', pad = flying || !driving || !settings.wheel;
@@ -210,7 +210,7 @@ const A = {
   rec: (d, b) => record(b, data => { clip = data; const s = $('#recok'); if (s) s.textContent = 'Voice note ready.'; }),
   near: () => near && openMemory(near.m.id),
   remove: async (d, b) => { if (b.textContent !== 'Tap again to remove') return b.textContent = 'Tap again to remove'; await api('/memories/' + d.id, 'DELETE'); await load(); close(); home(); },
-  menu: () => sheet(`<h2>Paused</h2><div class="row"><button data-a="close">Back to the game</button><button class="quiet" data-a="map">Travel</button><button class="quiet" data-a="skip">Give me another job</button><button class="quiet" data-a="settings">Settings</button><button class="quiet" data-a="story">My story</button><button class="quiet" data-a="account">My moments</button><button class="quiet" data-a="quit">Main menu</button></div>`),
+  menu: () => sheet(`<h2>Paused</h2><div class="row"><button data-a="close">Back to the game</button><button class="quiet" data-a="map">Travel</button><button class="quiet" data-a="skip">Give me another job</button><button class="quiet" data-a="settings">Settings</button><button class="quiet" data-a="story">My story</button><button class="quiet" data-a="quit">Main menu</button></div>`),
   list: () => sheet(`<h2>My memories</h2>${memories.map(m => `<div class="item"><button class="quiet" data-a="see" data-id="${esc(m.id)}">${esc(m.title)}</button> <span class="muted">${esc(m.day)}</span></div>`).join('') || '<p class="muted">Nothing yet. Save your first moment.</p>'}<div class="row"><button data-a="close">Close</button></div>`),
   see: d => openMemory(d.id),
   starlist: () => sheet(`<h2>Stars from others</h2>${stars.map(s => `<div class="item"><b>${esc(s.who)}</b>: ${esc(s.title)} <button class="quiet" data-a="report" data-id="${esc(s.id)}">Report</button></div>`).join('') || '<p class="muted">No shared dreams yet.</p>'}<div class="row"><button data-a="close">Close</button></div>`),
@@ -261,7 +261,7 @@ function showSettings() {
     <label class="set">My own music<input type="file" id="song" accept="audio/*"></label>${ownSong ? '<div class="row"><button class="quiet" data-a="nosong">Use the city tune again</button></div>' : '<p class="muted">Pick a song from your phone to play while you play. It stays on your phone.</p>'}
     <h3>Graphics</h3>${pick('Quality', 'quality', [['low', 'Low, for smooth play'], ['medium', 'Medium'], ['high', 'High']])}${pick('Frames per second', 'fps', [[30, '30, saves battery'], [60, '60']])}${check('Show frames per second', 'showFps')}
     <h3>Controls</h3>${range('Camera speed', 'look', 40, 200)}${check('Steering wheel in the car', 'wheel')}
-    <div class="row"><button data-a="close">Done</button>${installer ? '<button class="quiet" data-a="install">Install app</button>' : ''}</div>`);
+    ${user ? `<h3>Account</h3><p class="muted">Signed in as ${esc(user.name)}.</p><div class="row"><button class="quiet" data-a="out">Sign out</button><button class="quiet" data-a="bye">Delete my account</button></div>` : ''}<div class="row"><button data-a="close">Done</button>${installer ? '<button class="quiet" data-a="install">Install app</button>' : ''}</div>`);
   $('#song').onchange = async e => { const f = e.target.files[0]; if (!f) return; if (f.size > 20e6) return toast('Choose a song under 20 MB.'); await songBox('readwrite', x => x.put(f, 'song')); useSong(f); showSettings(); };
 }
 addEventListener('input', e => {

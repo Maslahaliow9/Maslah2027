@@ -153,7 +153,7 @@ const LOTS = [];
 for (const bx of [-90, -30, 30, 90]) for (const bz of [-90, -30, 30, 90]) LOTS.push({ x: bx, y: bz + 17, ry: 0 }, { x: bx, y: bz - 17, ry: Math.PI }, { x: bx + 17, y: bz, ry: Math.PI / 2 }, { x: bx - 17, y: bz, ry: -Math.PI / 2 });
 LOTS.sort((a, b) => Math.hypot(a.x - 3, a.y - 10) - Math.hypot(b.x - 3, b.y - 10));
 const FREE = LOTS.filter(l => !LANDMARKS.some(m => Math.hypot(m.x - l.x, m.y - l.y) < 8));
-const built = () => !land.home ? [] : memories.filter(m => m.kind !== 'dream').slice(0, FREE.length).map((m, i) => ({ m, ...FREE[i] }));
+const built = () => [];
 const front = l => ({ x: l.x + Math.sin(l.ry) * 8.5, y: l.y + Math.cos(l.ry) * 8.5 });
 
 let city = null, cityKey = null, doors = [];
@@ -195,6 +195,8 @@ function rebuild() {
 const capsule = (r, len) => new THREE.CapsuleGeometry(r, len, 3, 8);
 const G = { torso: capsule(.17, .34), hip: capsule(.15, .08), thigh: capsule(.085, .3), shin: capsule(.065, .32), upper: capsule(.057, .2), fore: capsule(.048, .2), head: new THREE.SphereGeometry(.14, 20, 16), hand: new THREE.SphereGeometry(.052, 8, 6), foot: new THREE.BoxGeometry(.12, .08, .27), neck: new THREE.CylinderGeometry(.055, .06, .1, 8), hair: new THREE.SphereGeometry(.147, 18, 12, 0, Math.PI * 2, 0, Math.PI * .42), scarf: new THREE.SphereGeometry(.165, 18, 14, Math.PI * .82, Math.PI * 1.36), nose: new THREE.ConeGeometry(.024, .06, 6), ear: new THREE.SphereGeometry(.028, 8, 6), drape: new THREE.CylinderGeometry(.17, .31, 1, 14, 1, true) };
 const joints = { shoulder: new THREE.SphereGeometry(.075, 10, 8), elbow: new THREE.SphereGeometry(.052, 8, 6), knee: new THREE.SphereGeometry(.076, 8, 6) };
+// the part of a headscarf that falls over the shoulders
+G.cape = new THREE.LatheGeometry([[.08, 0], [.105, -.06], [.19, -.11], [.225, -.19], [.215, -.3]].map(([r, y]) => new THREE.Vector2(r, y)), 18);
 const faces = new Map();
 // Eyes, brows, lips and (for some men) a beard, painted on the front of the head.
 function faceMat(skin, beard) {
@@ -207,31 +209,57 @@ function faceMat(skin, beard) {
   return faces.get(key);
 }
 const checks = c => textured(painted(128, 128, (x, w, h) => { x.fillStyle = c; x.fillRect(0, 0, w, h); x.fillStyle = 'rgba(255,255,255,.25)'; for (let i = 0; i < w; i += 24) { x.fillRect(i, 0, 6, h); x.fillRect(0, i, w, 6); } x.fillStyle = 'rgba(0,0,0,.25)'; for (let i = 12; i < w; i += 24) { x.fillRect(i, 0, 3, h); x.fillRect(0, i, w, 3); } }, 3, 2));
-const SKINS = ['#8a5636', '#6f4128', '#9c6843', '#5c3520'];
+const SKINS = ['#8a5636', '#6f4128', '#9c6843', '#5c3520', '#c68a63', '#e3b491'];
+// Real body shapes (see tools/bodies.py), dressed by colouring each part.
+const unpack = (text, Type) => { const bin = atob(text), bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); return new Type(bytes.buffer); };
+const LABELS = unpack(BODIES.label, Uint8Array), INDEX = unpack(BODIES.index, Uint16Array), SKIN_I = unpack(BODIES.skin, Uint8Array), SKIN_W = unpack(BODIES.weight, Uint8Array);
+const shapes = {};
+function shapeOf(name) {
+  if (!shapes[name]) {
+    const data = BODIES.people[name], raw = unpack(data.pos, Int16Array), g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(raw, v => v / 10000), 3)); g.setIndex(new THREE.BufferAttribute(INDEX, 1));
+    g.setAttribute('skinIndex', new THREE.BufferAttribute(Uint16Array.from(SKIN_I), 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(Float32Array.from(SKIN_W, v => v / 255), 4));
+    g.computeVertexNormals(); shapes[name] = g;
+  }
+  return shapes[name];
+}
+const clothed = new Map(), cloth = new THREE.MeshLambertMaterial({ vertexColors: true });
+function dressed(o, name) {
+  const skin = SKINS[o.skin % SKINS.length], c = v => new THREE.Color(v), S = c(skin), top = c(o.top), legs = c(o.legs), hair = c(o.hair ?? (name === 'elder' ? 0x9a9a9a : 0x15100d));
+  const colours = [S, top, o.sleeves ? top : S, legs, c(o.shoes ?? 0x1c130e), o.scarf !== undefined ? c(o.scarf) : o.hat !== undefined ? c(o.hat) : hair,
+    S.clone().lerp(c(o.woman ? 0x8c2a34 : 0x6e2f2a), .65), hair.clone().lerp(S, .15), o.beard ? hair : S, o.bare ? S : legs, c(0xf4efe8), c(0x24140b)];
+  const key = name + colours.map(k => k.getHex()).join();
+  if (!clothed.has(key)) {
+    const base = shapeOf(name), g = new THREE.BufferGeometry();
+    for (const a of ['position', 'normal', 'skinIndex', 'skinWeight']) g.setAttribute(a, base.attributes[a]);
+    g.setIndex(base.index);
+    const col = new Float32Array(LABELS.length * 3); LABELS.forEach((l, i) => colours[l].toArray(col, i * 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, .9, 0), 1.3); clothed.set(key, g);
+  }
+  return clothed.get(key);
+}
 function human(o) {
-  const skin = SKINS[o.skin % 4], flesh = mat(new THREE.Color(skin).getHex()), top = mat(o.top), legs = mat(o.legs), root = new THREE.Group(), body = new THREE.Group();
+  const name = o.body || (o.woman ? (o.skin > 3 ? 'lady' : 'woman') : ['man', 'man', 'big', 'asian'][o.kind ?? 0]);
+  const flesh = mat(new THREE.Color(SKINS[o.skin % SKINS.length]).getHex()), root = new THREE.Group(), body = new THREE.Group(); root.add(body);
+  const data = BODIES.people[name], J = data.joints, bones = {};
+  const parents = { pelvis: null, chest: 'pelvis', head: 'chest', thighL: 'pelvis', kneeL: 'thighL', armL: 'chest', elbowL: 'armL', thighR: 'pelvis', kneeR: 'thighR', armR: 'chest', elbowR: 'armR' };
+  for (const n of BODIES.bones) { const b = bones[n] = new THREE.Bone(), p = parents[n], at = J[n], from = p ? J[p] : [0, 0, 0]; b.position.set(at[0] - from[0], at[1] - from[1], at[2] - from[2]); (p ? bones[p] : body).add(b); }
+  const skinned = new THREE.SkinnedMesh(dressed(o, name), cloth); skinned.castShadow = true; skinned.frustumCulled = false; body.add(skinned);
+  root.updateMatrixWorld(true); skinned.bind(new THREE.Skeleton(BODIES.bones.map(n => bones[n])));
   const part = (parent, geo, material, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, material); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m; };
-  const joint = (parent, x, y) => { const j = new THREE.Group(); j.position.set(x, y, 0); parent.add(j); return j; };
-  root.add(body);
-  const pelvis = joint(body, 0, .93); part(pelvis, G.hip, legs, 0, 0, 0).rotation.z = Math.PI / 2;
-  const chest = joint(pelvis, 0, 0); part(chest, G.torso, top, 0, .34, 0).scale.set(o.woman ? .92 : 1.06, 1, .72);
-  part(chest, G.neck, flesh, 0, .66, 0);
-  const head = joint(chest, 0, .82); part(head, G.head, faceMat(skin, o.beard), 0, 0, 0).scale.set(.94, 1.1, .96);
-  part(head, G.nose, flesh, 0, -.005, .14).rotation.x = Math.PI / 2;
-  for (const s of [-1, 1]) part(head, G.ear, flesh, s * .132, 0, 0);
-  if (o.scarf !== undefined) { part(head, G.scarf, mat(o.scarf, { side: THREE.DoubleSide }), 0, .005, -.004).scale.set(.98, 1.12, 1); part(chest, G.drape, mat(o.scarf, { side: THREE.DoubleSide }), 0, .52, -.01).scale.set(1.02, .4, .76); }
-  else { part(head, G.hair, mat(o.hat ?? 0x15100d), 0, .018, -.008).scale.set(.97, 1.12, 1); }
-  const mouth = part(head, G.hand, mat(0x2a0c0a), 0, -.067, .124); mouth.visible = false; mouth.scale.set(.55, .5, .2);
-  const lids = [-1, 1].map(s => { const l = part(head, geoBox, flesh, s * .043, .019, .133); l.scale.set(.034, .018, .006); l.visible = false; return l; });
-  const limbs = s => {
-    const hip = joint(pelvis, s * .11, -.02); part(hip, G.thigh, legs, 0, -.2, 0); const knee = joint(hip, 0, -.42); part(knee, joints.knee, o.bare ? flesh : legs); part(knee, G.shin, o.bare ? flesh : legs, 0, -.21, 0); part(knee, G.foot, mat(0x2a1a12), 0, -.44, .06);
-    const shoulder = joint(chest, s * (o.woman ? .19 : .21), .53); shoulder.rotation.z = s * .09; part(shoulder, joints.shoulder, top, -s * .015, -.01, 0); part(shoulder, G.upper, top, 0, -.14, 0); const elbow = joint(shoulder, 0, -.3); part(elbow, joints.elbow, o.sleeves ? top : flesh); part(elbow, G.fore, o.sleeves ? top : flesh, 0, -.13, 0); part(elbow, G.hand, flesh, 0, -.29, 0);
-    return { hip, knee, shoulder, elbow };
-  };
-  const L = limbs(-1), R = limbs(1);
-  if (o.robe !== undefined) { const m = part(pelvis, G.drape, o.pattern ? checks(o.pattern) : mat(o.robe, { side: THREE.DoubleSide }), 0, -.4, 0); m.scale.set(.98, .9, .78); }
+  const { pelvis, chest, head } = bones, eye = data.eyes[0], ex = Math.abs(eye[0]), ey = eye[1] - J.head[1], ez = eye[2] - J.head[2];
+  if (o.scarf !== undefined) {
+    part(head, G.scarf, mat(o.scarf, { side: THREE.DoubleSide }), 0, .012, .004).scale.set(.72, .86, .8);
+    part(chest, G.cape, mat(o.scarf, { side: THREE.DoubleSide }), 0, J.head[1] - J.chest[1] - .085, 0).scale.set(1.08, 1, .96);
+  }
+  if (o.robe !== undefined) {
+    const length = J.pelvis[1] - .12, m = part(pelvis, G.drape, o.pattern ? checks(o.pattern) : mat(o.robe, { side: THREE.DoubleSide }), 0, -length / 2 + .08, .005);
+    m.scale.set(o.woman ? .9 : .82, length + .06, o.woman ? .72 : .66);
+  }
+  const mouth = part(head, G.hand, mat(0x2a0c0a), 0, ey - .074, ez + .012); mouth.visible = false; mouth.scale.set(.3, .3, .12);
+  const lids = [-1, 1].map(s => { const l = part(head, geoBox, flesh, s * ex, ey, ez + .017); l.scale.set(.026, .016, .004); l.visible = false; return l; });
   root.scale.setScalar(o.height || 1); scene.add(root);
-  return { root, body, pelvis, chest, head, L, R, mouth, lids, phase: rnd(o.skin * 7) * 6 };
+  return { root, body, pelvis, chest, head, L: { hip: bones.thighL, knee: bones.kneeL, shoulder: bones.armL, elbow: bones.elbowL }, R: { hip: bones.thighR, knee: bones.kneeR, shoulder: bones.armR, elbow: bones.elbowR }, mouth, lids, phase: rnd(o.skin * 7 + (o.kind || 0)) * 6 };
 }
 // Poses a figure: walking or running legs and arms, punches, kicks, raised hands, sitting.
 function pose(h, { amount = 0, phase = 0, punch = 0, kick = 0, hands = 0, sit = 0, fallen = 0, kneel = 0, bow = 0, sujud = 0 }) {
@@ -253,12 +281,14 @@ function pose(h, { amount = 0, phase = 0, punch = 0, kick = 0, hands = 0, sit = 
   if (kneel || bow) { h.chest.rotation.x = bow * 1.45 + sujud * 1.55; for (const l of [h.L, h.R]) { l.hip.rotation.x = -kneel * 1.4; l.knee.rotation.x = kneel * 2.75; l.shoulder.rotation.x = -bow * 1.3 - kneel * .5 * (1 - sujud) - sujud * 2.5; l.elbow.rotation.x = -sujud * .5; } }
 }
 const place = (h, x, z, face) => { h.root.position.x = x; h.root.position.z = z; h.root.rotation.y = face; };
-const me = human({ skin: 0, top: 0xf2f3f5, legs: 0x2c3e55, sleeves: true, height: 1.02 });
+const me = human({ skin: 0, top: 0xf2f3f5, legs: 0x24344a, height: 1.01 });
 const LOOKS = [
   { skin: 1, top: 0x2d6cb5, legs: 0x20242c }, { skin: 0, woman: true, top: 0x1c1c24, legs: 0x1c1c24, robe: 0x1c1c24, scarf: 0x1c1c24, sleeves: true },
-  { skin: 2, top: 0xf6f6f2, legs: 0xf6f6f2, robe: 0xf6f6f2, hat: 0xffffff, sleeves: true, beard: true }, { skin: 3, woman: true, top: 0x8c2f6b, legs: 0x8c2f6b, robe: 0x8c2f6b, scarf: 0xd99a2b, sleeves: true },
-  { skin: 0, top: 0xcfd8e8, legs: 0x334455, robe: 0x2a6b52, pattern: '#2a6b52', bare: true }, { skin: 1, top: 0x2f8f57, legs: 0x6b6256, height: 1.06 },
-  { skin: 2, woman: true, top: 0x1f7a8c, legs: 0x1f7a8c, robe: 0x1f7a8c, scarf: 0x0f3d4c, sleeves: true, height: .95 }, { skin: 3, top: 0xd0562f, legs: 0x2a2a2a, beard: true, height: .98 }
+  { skin: 2, body: 'elder', top: 0xf6f6f2, legs: 0xf6f6f2, robe: 0xf6f6f2, hat: 0xffffff, sleeves: true, beard: true }, { skin: 3, woman: true, top: 0x8c2f6b, legs: 0x8c2f6b, robe: 0x8c2f6b, scarf: 0xd99a2b, sleeves: true },
+  { skin: 0, top: 0xcfd8e8, legs: 0x334455, robe: 0x2a6b52, pattern: '#2a6b52', bare: true }, { skin: 5, kind: 2, top: 0x2f8f57, legs: 0x6b6256, hair: 0x6a4520, beard: true },
+  { skin: 2, woman: true, top: 0x1f7a8c, legs: 0x1f7a8c, robe: 0x1f7a8c, scarf: 0x0f3d4c, sleeves: true }, { skin: 4, kind: 3, top: 0xd0562f, legs: 0x2a2a2a },
+  { skin: 5, woman: true, top: 0xe8a23a, legs: 0x2b3550, hair: 0x7a4a1c }, { skin: 1, kind: 2, top: 0x7a2230, legs: 0x1f2a44, sleeves: true },
+  { skin: 4, woman: true, top: 0xffffff, legs: 0x7c2f45, hair: 0x1a1010, robe: 0xb23a5a }, { skin: 3, body: 'elder', top: 0x5a6b7a, legs: 0x3a3a3a, sleeves: true, beard: true }
 ];
 // Townspeople walk the pavements around their block.
 const folk = Array.from({ length: 22 }, (_, i) => {

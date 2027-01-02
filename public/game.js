@@ -20,7 +20,7 @@ function newJob() {
   if (type === 'delivery') { const to = pick(places().filter(p => gap(p, from) > 60)); game.job = { type, x: to.x, y: to.y, time: gap(to, from) / 3.5 + 35, pay: 200 + game.level * 20, text: `Take the parcel to the ${to.name}` }; }
   if (type === 'thieves') {
     const to = pick(places().filter(p => p.fight)), n = Math.min(2 + Math.floor(game.level / 3), 5);
-    game.thieves = Array.from({ length: n }, (_, i) => { const look = thiefLooks++; return { h: human({ skin: look, top: [0x2b2b30, 0x4a1f1f, 0x222b20][look % 3], legs: 0x17171b, hat: 0x8a1c1c, beard: look % 2 === 0, height: 1.02 }), x: to.fight.x + (i - (n - 1) / 2) * 2.4, y: to.fight.y + (i % 2) * 2, hp: 55 + game.level * 4, max: 55 + game.level * 4, wait: 1, down: 0, lunge: 0, phase: i, face: 0, moving: false }; });
+    game.thieves = Array.from({ length: n }, (_, i) => { const look = thiefLooks++; return { h: human({ skin: look % 4, kind: look % 2 ? 2 : 0, top: [0x2b2b30, 0x4a1f1f, 0x222b20][look % 3], legs: 0x17171b, hat: 0x8a1c1c, beard: look % 2 === 0, height: 1.02 }), x: to.fight.x + (i - (n - 1) / 2) * 2.4, y: to.fight.y + (i % 2) * 2, hp: 55 + game.level * 4, max: 55 + game.level * 4, wait: 1, down: 0, lunge: 0, phase: i, face: 0, moving: false }; });
     game.job = { type, x: to.fight.x, y: to.fight.y, pay: 300 + game.level * 30, text: `Thieves are at the ${to.name}. Stop them` };
   }
   if (type === 'race') {

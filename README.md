@@ -10,21 +10,10 @@ The 3D engine is [three.js](https://threejs.org) (MIT licence, in `public/lib`).
 
 ## Your 2027 moments
 
-Save the real moments of your 2027 and your city grows new places.
-
-| You save | Your city gets |
-|---|---|
-| Something you learned | a school |
-| Time with family | a home |
-| Work you finished | a shop |
-| A kind deed | a tree |
-| A big dream | a star |
-
 - Townspeople, goats and traffic move around. People scream and run from fights and crashes.
-- Music and sounds are made in the browser.
-- Add a photo or a voice note to any moment.
-- Day and evening follow the time in Kenya.
-- "Play the film of my year" tours your memories in date order.
+- Original music stations, nature sounds and rain, all chosen in Settings.
+- People are built from the [MakeHuman community](https://github.com/makehumancommunity/mpfb2) model (CC0) by `tools/bodies.py`.
+- "My story" keeps a record of what you have done, on your own phone.
 
 ## Privacy
 Memories are private. Only dreams you choose to share show their title and your first name to others. The keeper can see names, emails, visit dates and memory counts, not memory contents. The app never shows private memories to the keeper, but whoever controls the database could technically read it. You can delete your account and everything in it from the menu.
